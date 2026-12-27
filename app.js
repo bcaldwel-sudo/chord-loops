@@ -261,13 +261,24 @@ for (const t of ['touchend', 'click']) addEventListener(t, () => {
 }, true);
 
 // Offline
-const VERSION = 6, standalone = navigator.standalone || matchMedia('(display-mode: standalone)').matches;
+const VERSION = 7, standalone = navigator.standalone || matchMedia('(display-mode: standalone)').matches;
+const line = text => { $('status').textContent = `${text}${text ? ' ' : ''}Version ${VERSION}.`; };
 async function offline() {
-  if (!('serviceWorker' in navigator) || !/^https?:$/.test(location.protocol)) return $('status').textContent = '';
+  $('version').textContent = `Version ${VERSION}`; line('');
+  const sw = navigator.serviceWorker, canSave = sw && /^https?:$/.test(location.protocol); $('update').hidden = !canSave; if (!canSave) return;
+  // A new version is saved in the background, then the page reloads itself once nothing is being played.
+  let had = !!sw.controller, waiting = false;
+  sw.addEventListener('controllerchange', () => { if (!had) { had = true; return; } if (waiting) return; waiting = true; const go = () => playing || held.size || !$('takes').hidden ? setTimeout(go, 1000) : location.reload(); go(); });
   try {
-    await navigator.serviceWorker.register('sw.js'); await navigator.serviceWorker.ready; try { await navigator.storage?.persist?.(); } catch (e) {}
-    $('status').textContent = standalone ? `Saved on this iPad. Works in airplane mode. Version ${VERSION}.` : 'To use this offline: in Safari, tap Share, then Add to Home Screen, and open it once from there.';
-  } catch (e) { $('status').textContent = standalone ? 'Not saved for offline use yet. Open it again while connected.' : ''; }
+    const reg = await sw.register('sw.js'); await sw.ready; try { await navigator.storage?.persist?.(); } catch (e) {}
+    line(standalone ? 'Saved on this iPad. Works in airplane mode.' : 'To use this offline: in Safari, tap Share, then Add to Home Screen, and open it once from there.');
+    document.addEventListener('visibilitychange', () => { if (!document.hidden && navigator.onLine) reg.update().catch(() => {}); });
+    $('update').onclick = async () => {
+      $('version').textContent = 'Checking...';
+      try { await reg.update(); const w = reg.installing || reg.waiting; $('version').textContent = w || waiting ? 'Updating. The app will restart by itself.' : `Version ${VERSION} is the newest.`; if (w) w.addEventListener('statechange', () => { if (w.state === 'redundant') $('version').textContent = `Version ${VERSION}. The update did not finish, so try again in a few minutes.`; }); }
+      catch (e) { $('version').textContent = `Version ${VERSION}. Connect to Wi-Fi to check for updates.`; }
+    };
+  } catch (e) { line(standalone ? 'Not saved for offline use yet. Open it again while connected.' : ''); }
 }
 
 keyMenu(); drawChart(); drawKeys(); render(); sync(); drawTakes();
