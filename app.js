@@ -1,0 +1,282 @@
+{
+const $ = id => document.getElementById(id), KEY = 'chord-loops';
+const state = { prog: 'blues12', key: 0, bpm: 84, swing: 100, mode: 'solo', parts: { drums: true, bass: true, comp: true }, level: 0.8, delay: 0, show: 'all', octaves: 2, low: 60 };
+try { Object.assign(state, JSON.parse(localStorage.getItem(KEY)) || {}); } catch (e) {}
+const save = () => { try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) {} };
+
+let song = Theory.build(state.prog, state.key), at = 0, playing = false, marks = [], tally, last, queue = [], lock = null;
+const held = new Map(); // midi -> how to stop it
+const fresh = () => ({ target: 0, scale: 0, blue: 0, outside: 0 });
+const band = new Band(() => ({ ...state, song }), b => { queue.push(b); followTake(b); });
+const chord = () => song.bars[at], next = () => song.bars[(at + 1) % song.bars.length];
+const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text) e.textContent = text; return e; };
+const say = (...bits) => $('feedback').replaceChildren(...bits.map(b => typeof b === 'string' ? b : el('span', b[1], b[0])));
+const list = ns => ns.map(Theory.name).join(' and ');
+
+// Menus
+const groups = [...new Set(Theory.PROGRESSIONS.map(p => p.group))];
+$('prog').append(...groups.map(g => { const o = document.createElement('optgroup'); o.label = g; o.append(...Theory.PROGRESSIONS.filter(p => p.group === g).map(p => new Option(p.name, p.id))); return o; }));
+function keyMenu() { $('key').replaceChildren(...Array.from({ length: 12 }, (_, i) => new Option(Theory.name(Theory.keyNote(song.prog, i)) + (song.prog.minor ? ' minor' : ''), i))); $('key').value = state.key; }
+
+// Chart
+function drawChart() {
+  $('style').textContent = song.prog.group; $('songName').textContent = `${song.prog.name}, key of ${song.keyName}`;
+  $('chart').replaceChildren(...song.bars.map((c, i) => { const b = el('button', '', c.symbol); b.append(el('b'), el('small')); b.onclick = () => { if (rec || listening) return; if (playing) { band.jump(i); return; } at = i; marks = []; render(); tryChord(); }; return b; }));
+}
+function markChart(beat = -1) {
+  [...$('chart').children].forEach((b, i) => { b.className = (i === at ? 'on ' : '') + (marks[i] || ''); b.style.setProperty('--w', beat < 0 ? '0%' : (beat + 1) * 25 + '%'); b.lastChild.textContent = marks[i] === 'hit' ? '✓' : marks[i] === 'miss' ? '–' : ''; b.setAttribute('aria-label', `Bar ${i + 1}, ${song.bars[i].symbol}`); });
+}
+
+// Staff
+const CLEF = 'M314 801Q300 854 291 906Q282 958 282 1012Q282 1059 288 1100Q295 1142 307 1177Q320 1217 341 1252Q362 1288 386 1311Q409 1334 427 1334Q451 1334 493 1249Q514 1206 524 1156Q534 1106 534 1049Q534 978 515 908Q496 837 460 775Q423 713 372 666L407 498Q422 500 432 501Q442 502 447 502Q508 502 556 468Q604 433 632 377Q661 321 661 254Q661 177 622 116Q582 54 503 25Q508 8 532 -117Q538 -147 541 -164Q544 -182 545 -195Q546 -208 546 -225Q546 -275 522 -314Q497 -354 456 -376Q414 -398 363 -398Q311 -398 271 -378Q231 -359 208 -324Q185 -290 185 -245Q185 -197 212 -165Q238 -133 287 -133Q329 -133 356 -164Q382 -194 382 -236Q382 -272 357 -299Q332 -326 292 -326H282Q308 -365 364 -365Q433 -365 472 -320Q511 -275 511 -205Q511 -188 507 -160Q503 -131 493 -91Q483 -51 478 -25Q472 1 470 12Q436 2 390 2Q304 2 222 52Q142 102 96 184Q50 266 50 361Q50 451 91 530Q132 609 192 675Q253 741 314 801ZM341 826Q364 838 390 870Q416 903 440 945Q464 987 479 1030Q494 1072 494 1106Q494 1142 483 1163Q472 1184 445 1184Q421 1184 398 1162Q376 1140 358 1104Q341 1067 331 1022Q321 977 321 930Q321 898 328 872Q334 846 341 826ZM495 55Q593 97 593 227Q593 270 571 306Q549 341 512 362Q475 383 429 383ZM398 379Q371 373 347 354Q323 334 308 306Q294 279 294 248Q294 223 307 196Q320 170 339 154Q352 142 365 136Q380 129 380 123Q380 120 370 117Q332 126 302 151Q271 176 254 212Q236 247 236 287Q236 330 254 370Q271 410 302 442Q334 474 374 490L345 641Q229 547 174 456Q120 366 120 277Q120 212 154 156Q188 100 247 66Q306 31 380 31Q400 31 420 35Q441 39 464 45Z';
+const FLAT = 'M50 615H81V225Q118 262 165 262Q197 262 223 240Q249 219 249 178Q249 146 230 119Q211 92 179 65L110 6Q91 -10 76 -26Q61 -41 50 -55ZM81 12Q107 40 125 64Q143 87 153 105Q164 124 170 140Q175 156 175 170Q175 198 162 210Q149 223 134 223Q118 223 102 212Q87 200 81 180Z';
+const SHARP = 'M97 46V189L50 177V277L97 290V486H128V298L195 314V509H226V322L275 333V234L226 220V77L275 89V-14L226 -26V-214H195V-34L128 -52V-247H97V-59L50 -71V32ZM195 70V214L128 197V54Z';
+function drawStaff() {
+  const base = 92, gap = 10, y = step => base - (step - 30) * gap / 2, glyph = (d, x, yy) => `<path d="${d}" transform="translate(${x} ${yy}) scale(.04 -.04)"/>`; // step 30 = E above middle C
+  let s = '';
+  for (let i = 0; i < 5; i++) s += `<path d="M4 ${base - i * gap}H326" stroke="#a59b88"/>`;
+  s += glyph(CLEF, 4, base) + `<path d="M196 ${base - 40}V${base}" stroke="#a59b88"/>`;
+  [[chord(), 66, 1], [next(), 212, 0.42]].forEach(([c, x0, op], n) => {
+    const root = c.tones[0].l + 28;
+    s += `<g opacity="${op}"><text x="${x0}" y="20" fill="#1c1712">${n ? 'Next: ' : ''}${c.symbol}</text>`;
+    c.tones.forEach((t, i) => {
+      let st = root + i * 2; while ((st - t.l) % 7) st += (t.l - st % 7 + 7) % 7 === 1 ? 1 : -1;
+      const yy = y(st), x = x0 + 52, col = !n && c.targets.includes(t) ? '#8a5a0c' : '#1c1712';
+      for (let l = 28; l >= st; l -= 2) s += `<path d="M${x - 11} ${y(l)}h22" stroke="#1c1712"/>`;
+      for (let l = 40; l <= st; l += 2) s += `<path d="M${x - 11} ${y(l)}h22" stroke="#1c1712"/>`;
+      s += `<ellipse cx="${x}" cy="${yy}" rx="7.4" ry="4.7" fill="${col}"/><ellipse cx="${x}" cy="${yy}" rx="3.2" ry="3.9" transform="rotate(-32 ${x} ${yy})" fill="#fbf6ea"/>`;
+      if (t.a) s += `<g fill="${col}">${glyph(t.a < 0 ? FLAT : SHARP, x - 24 - (i % 2) * 12, t.a < 0 ? yy + 4.5 : yy + 5.5)}</g>`;
+    });
+    s += '</g>';
+  });
+  $('staff').innerHTML = s;
+  $('staff').setAttribute('aria-label', `${chord().symbol}: ${chord().tones.map(Theory.name).join(', ')}. Next: ${next().symbol}`);
+}
+
+// Keyboard
+const BLACK = [1, 3, 6, 8, 10], keyEls = new Map();
+function drawKeys() {
+  releaseAll(); keyEls.clear(); const lo = state.low, hi = lo + state.octaves * 12, whites = [];
+  for (let m = lo; m <= hi; m++) if (!BLACK.includes(m % 12)) whites.push(m);
+  const w = 100 / whites.length, out = [];
+  for (let m = lo; m <= hi; m++) {
+    const black = BLACK.includes(m % 12), k = el('div', black ? 'bk' : 'w'); k.dataset.m = m; k.append(el('i'));
+    if (black) { const i = whites.indexOf(m - 1) + 1; k.style.left = `${i * w - w * 0.31}%`; k.style.width = `${w * 0.62}%`; }
+    keyEls.set(m, k); out.push(k);
+  }
+  $('keys').replaceChildren(...out); $('size').textContent = state.octaves === 2 ? 'Show 3 octaves' : 'Show 2 octaves';
+  $('down').disabled = lo <= 36; $('up').disabled = hi >= 96; colourKeys();
+}
+function colourKeys() {
+  const c = chord();
+  for (const [m, k] of keyEls) {
+    let kind = Theory.classify(m, c); const mine = c.pcs.includes(m % 12);
+    if (state.mode === 'chords') kind = mine ? 'target' : 'outside';
+    if (kind === 'outside' || state.show === 'none' || (state.show === 'target' && kind !== 'target')) kind = '';
+    k.classList.remove('target', 'scale', 'blue'); if (kind) k.classList.add(kind);
+    k.firstChild.textContent = kind ? Theory.nameIn(m, c, song.key) : '';
+  }
+}
+function render(beat) {
+  markChart(beat); drawStaff(); colourKeys(); const c = chord(), chords = state.mode === 'chords';
+  $('scaleName').textContent = chords ? `${c.symbol}: ${c.tones.map(Theory.name).join(' ')}` : c.scaleName + (c.blue.length ? ' plus blues notes' : '');
+  $('scaleText').replaceChildren(...(chords ? ['Hold these together, in any order.'] : ['Aim for ', el('b', '', list(c.targets)), '.' + (c.sameAs ? ` Same notes as ${c.sameAs}.` : '')]));
+  $('blueKey').hidden = chords || !song.bars.some(b => b.blue.length); document.querySelector('.k.scale').parentNode.hidden = chords;
+  document.querySelector('.k.target').parentNode.lastChild.textContent = chords ? 'Chord' : 'Target';
+}
+
+// Playing notes. A MIDI piano can call noteOn and noteOff later in the same way.
+const heardNow = () => band.ctx ? band.ctx.currentTime - state.delay / 1000 : 0;
+function noteOn(m) {
+  if (held.has(m)) return;
+  band.wake(); held.set(m, band.keyDown(m));
+  if (rec && rec.t0 !== null) { const n = [m, position(), 0]; rec.notes.push(n); rec.open.set(m, n); }
+  let c = chord(), kind = Theory.classify(m, c);
+  // Playing just ahead of a change counts for the coming chord.
+  const change = queue.find(q => q.beat === 0 && q.time > heardNow());
+  if (playing && change && change.time - heardNow() < 0.15) { const n = song.bars[change.bar], k2 = Theory.classify(m, n), order = ['target', 'scale', 'blue', 'outside']; if (order.indexOf(k2) < order.indexOf(kind)) { c = n; kind = k2; } }
+  if (state.mode === 'chords') kind = chord().pcs.includes(m % 12) ? 'target' : 'outside';
+  const k = keyEls.get(m); if (k) k.classList.add('down', 'p-' + kind);
+  if (state.mode === 'chords') return tryChord();
+  if (playing && tally && !listening) tally[kind]++;
+  const text = { target: `target note of ${c.symbol}`, scale: c.pcs.includes(m % 12) ? `in the ${c.symbol} chord` : 'in the scale', blue: 'blues note', outside: 'outside the scale, fine in passing' }[kind];
+  say([Theory.nameIn(m, c, song.key), kind], ': ' + text);
+}
+function noteOff(m) { const stop = held.get(m); if (!stop) return; stop(); held.delete(m); endNote(m); const k = keyEls.get(m); if (k) k.classList.remove('down', 'p-target', 'p-scale', 'p-blue', 'p-outside'); }
+function releaseAll() { [...held.keys()].forEach(noteOff); touches.clear(); }
+function tryChord() {
+  if (state.mode !== 'chords' || !held.size) return;
+  const c = chord(), r = Theory.checkChord([...held.keys()], c), names = ps => ps.map(p => Theory.nameIn(p, c, song.key)).join(' and ');
+  if (r.ok) { marks[at] = 'hit'; markChart(beatNow); say([`${c.symbol} is right`, 'target']); }
+  else if (r.extra.length) say([`${names(r.extra)} ${r.extra.length > 1 ? "aren't" : "isn't"} in ${c.symbol}`, 'outside']);
+  else say(`Add ${names(r.missing)}`);
+}
+const touches = new Map(), keyAt = e => { const k = document.elementFromPoint(e.clientX, e.clientY)?.closest?.('#keys > div'); return k ? +k.dataset.m : null; };
+const pressed = m => [...touches.values()].includes(m);
+$('keys').addEventListener('pointerdown', e => { e.preventDefault(); if (e.target.hasPointerCapture?.(e.pointerId)) e.target.releasePointerCapture(e.pointerId); const m = keyAt(e); if (m !== null) { touches.set(e.pointerId, m); noteOn(m); } });
+addEventListener('pointermove', e => { if (!touches.has(e.pointerId)) return; const m = keyAt(e), old = touches.get(e.pointerId); if (m === null || m === old) return; touches.set(e.pointerId, m); if (!pressed(old)) noteOff(old); noteOn(m); });
+for (const t of ['pointerup', 'pointercancel']) addEventListener(t, e => { const m = touches.get(e.pointerId); if (m === undefined) return; touches.delete(e.pointerId); if (!pressed(m)) noteOff(m); });
+for (const t of ['touchstart', 'touchmove']) $('keys').addEventListener(t, e => e.preventDefault(), { passive: false });
+addEventListener('contextmenu', e => e.preventDefault());
+const QWERTY = 'awsedftgyhujkolp;', inField = e => /SELECT|INPUT/.test(e.target.tagName);
+addEventListener('keydown', e => { if (e.repeat || e.metaKey || e.ctrlKey || inField(e)) return; if (e.code === 'Space' && e.target === document.body) { e.preventDefault(); toggle(); } const i = QWERTY.indexOf(e.key); if (i >= 0) noteOn(state.low + i); });
+addEventListener('keyup', e => { const i = QWERTY.indexOf(e.key); if (i >= 0) noteOff(state.low + i); });
+addEventListener('blur', releaseAll);
+
+// Following the band
+let beatNow = -1;
+function onBeat(b) {
+  beatNow = b.beat; if (rec) $('rec').lastChild.textContent = clock(Math.max(0, b.count) * b.len);
+  if (listening && b.count >= listening.beats) return stop();
+  if (b.beat < 0) { at = b.bar; render(-1); say(`Count in: ${b.beat + 5}`); return; }
+  if (b.beat > 0) return markChart(b.beat);
+  if (state.mode === 'chords' && started && !marks[at]) marks[at] = 'miss';
+  if (started && b.bar === 0) endLoop();
+  at = b.bar; marks[at] = ''; started = true; render(0);
+  if (state.mode === 'chords' && held.size) tryChord();
+}
+let started = false;
+function endLoop() {
+  if (listening) return;
+  if (state.mode === 'chords') { const n = marks.filter(m => m === 'hit').length; say(`Last time through: ${n} of ${song.bars.length} chords`); marks = []; }
+  else { const { target: t, scale: s, blue: b, outside: o } = tally; if (t + s + b + o) say('Last time through: ', [`${t} target`, 'target'], `, ${s + b} scale${b ? ' and blues' : ''}, `, [`${o} outside`, 'outside']); tally = fresh(); }
+}
+function frame() {
+  if (playing) { const t = heardNow(); while (queue.length && queue[0].time <= t) onBeat(queue.shift()); }
+  requestAnimationFrame(frame);
+}
+async function start(bar = at, countIn = true) {
+  try { await Promise.race([band.wake(), new Promise(r => setTimeout(r, 500))]); } catch (e) {} // older iPads can leave this hanging
+  queue = []; marks = []; tally = fresh(); started = false; playing = true; band.start(bar, countIn); buttons(); panel();
+  try { lock = await navigator.wakeLock?.request('screen'); } catch (e) {}
+}
+function stop() {
+  const wasRec = rec, wasListening = listening, end = wasRec && wasRec.t0 !== null ? position() : 0;
+  releaseAll(); band.stop(); playing = false; queue = []; beatNow = -1; marks = []; rec = listening = null; lit.forEach(clearTimeout); lit.clear(); keyEls.forEach(k => k.classList.remove('down', 'p-target', 'p-scale', 'p-blue', 'p-outside'));
+  if (wasRec) keepTake(wasRec, end); else if (wasListening) { apply(wasListening.before); say(`That was ${wasListening.name}.`); } else say('Stopped. Tap any chord to look at it and try notes.');
+  render(); buttons(); try { lock?.release(); } catch (e) {}
+}
+const toggle = () => playing ? stop() : start();
+function buttons() {
+  $('play').textContent = playing ? 'Stop' : 'Play'; $('play').setAttribute('aria-pressed', playing);
+  $('rec').setAttribute('aria-pressed', !!rec); if (!rec) $('rec').lastChild.textContent = 'Record';
+  // Tempo, key and progression stay put while recording or listening, so the notes and band line up.
+  for (const id of ['prog', 'key', 'bpm', 'slower', 'faster', 'tap', 'swing', 'mSolo', 'mChords', 'delay', 'test']) $(id).disabled = !!(rec || listening);
+  document.querySelectorAll('[data-part]').forEach(b => b.disabled = !!rec); drawTakes();
+}
+
+// Recording. A take keeps the notes, timed in beats, plus the band settings, so it is tiny and needs no microphone.
+const TAKES = 'chord-loops-takes', SETTINGS = ['prog', 'key', 'bpm', 'swing', 'mode', 'parts', 'octaves', 'low'], lit = new Map();
+let takes = [], rec = null, listening = null, kept = true;
+try { takes = JSON.parse(localStorage.getItem(TAKES)) || []; } catch (e) {}
+const saveTakes = () => { try { localStorage.setItem(TAKES, JSON.stringify(takes)); kept = true; } catch (e) { kept = false; } };
+const settings = () => JSON.parse(JSON.stringify(Object.fromEntries(SETTINGS.map(k => [k, state[k]]))));
+const clock = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+const round = v => Math.round(v * 1000) / 1000, position = () => round((heardNow() - rec.t0) * rec.set.bpm / 60);
+function endNote(m) { const n = rec?.open.get(m); if (n) { n[2] = round(Math.max(0.05, position() - n[1])); rec.open.delete(m); } }
+function apply(s) { releaseAll(); Object.assign(state, s); song = Theory.build(state.prog, state.key); at = 0; marks = []; keyMenu(); drawChart(); drawKeys(); render(); sync(); }
+async function record() {
+  if (rec) return stop();
+  if (playing) stop();
+  at = 0; rec = { t0: null, notes: [], open: new Map(), set: settings() }; await start(0);
+}
+function keepTake(r, end) {
+  const notes = r.notes.filter(n => n[1] >= -4);
+  if (!notes.length) return say('Nothing was played, so there is no recording to keep.');
+  const n = takes.reduce((m, t) => Math.max(m, t.n), 0) + 1, beats = Math.ceil(Math.max(end, ...notes.map(x => x[1] + x[2])) - 0.05);
+  takes.unshift({ n, name: `Recording ${n}`, at: Date.now(), song: `${song.prog.name}, ${song.keyName}`, beats: Math.max(1, beats), notes, set: r.set });
+  saveTakes(); if ($('takes').hidden) panel('takesBtn', 'takes');
+  say([`Recording ${n} saved.`, 'target'], kept ? ' Tap Listen to hear it.' : ' It will be lost when you close the app, because this app cannot save here.');
+}
+async function listen(t) {
+  if (playing) stop();
+  const before = settings(); apply(t.set); listening = { ...t, before }; say(`Listening to ${t.name}`);
+  await start(0, t.notes.some(n => n[1] < -0.1)); // count in only if there were pick-up notes
+}
+function followTake(b) {
+  if (rec && rec.t0 === null) rec.t0 = b.time - b.count * b.len;
+  if (!listening) return;
+  for (const [m, pos, dur] of listening.notes) {
+    const p = pos < 0 && band.first === 0 ? 0 : pos; if (p < b.count || p >= b.count + 1) continue;
+    const t = b.time + (p - b.count) * b.len, secs = Math.max(0.08, dur * b.len), wait = (t - heardNow()) * 1000;
+    band.piano(m, t, 0.8, secs, band.bus.take);
+    const id = `${m}@${pos}`; lit.set(id, setTimeout(() => { const k = keyEls.get(m), kind = Theory.classify(m, chord()); k?.classList.add('down', 'p-' + kind); lit.set(id, setTimeout(() => { lit.delete(id); if (!held.has(m)) k?.classList.remove('down', 'p-target', 'p-scale', 'p-blue', 'p-outside'); }, secs * 1000)); }, Math.max(0, wait)));
+  }
+}
+function drawTakes() {
+  $('takesBtn').textContent = takes.length ? `Recordings (${takes.length})` : 'Recordings';
+  if (!takes.length) return $('takes').replaceChildren(el('p', '', 'No recordings yet. Press Record, wait for the four-beat count, and play. Press it again when you finish.'));
+  $('takes').replaceChildren(...takes.map(t => {
+    const row = el('div'), p = el('p', '', t.name), go = el('button', '', listening?.n === t.n ? 'Stop' : 'Listen'), del = el('button', '', 'Delete');
+    p.append(el('small', '', `${t.song}, ${clock(t.beats * 60 / t.set.bpm)}, ${new Date(t.at).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}`));
+    go.setAttribute('aria-pressed', listening?.n === t.n); go.disabled = del.disabled = !!rec; if (listening?.n === t.n) del.disabled = true;
+    go.onclick = () => listening?.n === t.n ? stop() : listen(t);
+    del.onclick = () => { if (del.textContent === 'Delete') { del.textContent = 'Delete for good?'; setTimeout(() => { del.textContent = 'Delete'; }, 4000); return; } takes = takes.filter(x => x !== t); saveTakes(); drawTakes(); };
+    row.append(p, go, del); return row;
+  }));
+}
+$('rec').onclick = record;
+
+document.addEventListener('visibilitychange', async () => { if (document.hidden) { releaseAll(); if (playing) stop(); } });
+
+// Controls
+function sync() {
+  $('prog').value = state.prog; $('key').value = state.key; $('bpm').value = state.bpm; $('bpmOut').textContent = state.bpm; $('swing').value = state.swing;
+  $('swingOut').textContent = state.swing === 0 ? 'Straight' : state.swing === 100 ? 'Full' : state.swing + '%';
+  $('mSolo').setAttribute('aria-pressed', state.mode === 'solo'); $('mChords').setAttribute('aria-pressed', state.mode === 'chords');
+  document.querySelectorAll('[data-part]').forEach(b => b.setAttribute('aria-pressed', state.parts[b.dataset.part]));
+  $('level').value = state.level * 100; $('show').value = state.show; $('delay').value = state.delay; $('delayOut').textContent = state.delay ? state.delay + ' ms' : 'Off';
+  band.mix(); save();
+}
+function setSong(reset) {
+  song = Theory.build(state.prog, state.key);
+  if (reset) { state.bpm = song.prog.bpm; state.swing = song.prog.swing; at = 0; marks = []; keyMenu(); if (playing) { queue = []; tally = fresh(); started = false; band.start(0); } }
+  drawChart(); render(playing ? beatNow : -1); sync();
+}
+$('prog').onchange = e => { state.prog = e.target.value; setSong(true); };
+$('key').onchange = e => { state.key = +e.target.value; setSong(false); };
+const tempo = v => { state.bpm = Math.max(40, Math.min(180, Math.round(v))); sync(); };
+$('bpm').oninput = e => tempo(+e.target.value); $('slower').onclick = () => tempo(state.bpm - 2); $('faster').onclick = () => tempo(state.bpm + 2);
+$('swing').oninput = e => { state.swing = +e.target.value; sync(); };
+let taps = []; $('tap').onclick = () => { const t = performance.now(); if (t - taps[taps.length - 1] > 2000) taps = []; taps = [...taps, t].slice(-5); if (taps.length > 2) tempo(60000 * (taps.length - 1) / (t - taps[0])); };
+const setMode = m => { if (state.mode === m) return; state.mode = m; state.parts = { ...state.parts, comp: m === 'solo' }; marks = []; tally = fresh(); render(beatNow); say(m === 'solo' ? 'Improvise with one hand while the band plays the chords.' : 'Hold each chord as it comes up. The backing piano is off so you can hear yourself.'); sync(); };
+$('mSolo').onclick = () => setMode('solo'); $('mChords').onclick = () => setMode('chords');
+document.querySelectorAll('[data-part]').forEach(b => b.onclick = () => { state.parts = { ...state.parts, [b.dataset.part]: !state.parts[b.dataset.part] }; sync(); });
+$('level').oninput = e => { state.level = e.target.value / 100; sync(); }; $('show').onchange = e => { state.show = e.target.value; colourKeys(); save(); };
+$('delay').oninput = e => { state.delay = +e.target.value; sync(); };
+const panel = (btn, id) => { const open = !!id && $(id).hidden; for (const [b, p] of [['more', 'panel'], ['takesBtn', 'takes']]) { const on = p === id && open; $(p).hidden = !on; $(b).setAttribute('aria-expanded', on); $(b).setAttribute('aria-pressed', on); } };
+$('more').onclick = () => panel('more', 'panel'); $('takesBtn').onclick = () => { drawTakes(); panel('takesBtn', 'takes'); };
+$('size').onclick = () => { state.octaves = state.octaves === 2 ? 3 : 2; state.low = Math.min(state.low, 96 - state.octaves * 12); if (state.octaves === 3 && state.low === 60) state.low = 48; drawKeys(); save(); };
+const shift = d => { state.low = Math.max(36, Math.min(96 - state.octaves * 12, state.low + d)); drawKeys(); save(); };
+$('down').onclick = () => shift(-12); $('up').onclick = () => shift(12); $('play').onclick = toggle;
+
+// Bluetooth delay test: how late are taps compared with when the clicks were sent?
+let test = null;
+$('test').onclick = async () => {
+  if (test) return;
+  if (playing) stop(); await band.wake(); const t0 = band.ctx.currentTime + 0.6, times = Array.from({ length: 12 }, (_, i) => t0 + i * 0.75); times.forEach(t => band.click(t));
+  test = { times, gaps: [] }; $('test').textContent = 'Tap here'; $('testText').textContent = 'Tap the button in time with each click you hear.';
+  setTimeout(() => {
+    const g = test.gaps.slice(2).sort((a, b) => a - b); test = null; $('test').textContent = 'Measure';
+    if (g.length < 5) { $('testText').textContent = 'That needed a few more taps. Press Measure to try again.'; return; }
+    state.delay = Math.max(0, Math.min(400, Math.round(g[g.length >> 1] * 200) * 5)); if (state.delay < 40) state.delay = 0; sync();
+    $('testText').textContent = state.delay ? `Set to ${state.delay} ms. Set it back to 0 when you unplug the Bluetooth headphones.` : 'No delay to correct.';
+  }, 10200);
+};
+const nearest = t => { const past = test.times.map(x => t - x).filter(d => d > -0.2 && d < 0.55); return past.length ? [past[past.length - 1]] : []; };
+$('test').addEventListener('pointerdown', () => { if (test) { test.gaps.push(...nearest(band.ctx.currentTime)); $('testText').textContent = `Keep tapping with the clicks (${test.gaps.length})`; } });
+
+// Offline
+const standalone = navigator.standalone || matchMedia('(display-mode: standalone)').matches;
+async function offline() {
+  if (!('serviceWorker' in navigator) || !/^https?:$/.test(location.protocol)) return $('status').textContent = '';
+  try {
+    await navigator.serviceWorker.register('sw.js'); await navigator.serviceWorker.ready; try { await navigator.storage?.persist?.(); } catch (e) {}
+    $('status').textContent = standalone ? 'Saved on this iPad. Works in airplane mode.' : 'To use this offline: in Safari, tap Share, then Add to Home Screen, and open it once from there.';
+  } catch (e) { $('status').textContent = standalone ? 'Not saved for offline use yet. Open it again while connected.' : ''; }
+}
+
+keyMenu(); drawChart(); drawKeys(); render(); sync(); drawTakes();
+say('Press Play, or tap a chord to look at it and try notes.');
+frame(); band.prepare(); offline();
+}
