@@ -1,13 +1,13 @@
 {
 const $ = id => document.getElementById(id), KEY = 'chord-loops';
-const state = { prog: 'blues12', key: 0, bpm: 84, swing: 100, mode: 'solo', parts: { drums: true, bass: true, comp: true }, level: 0.8, delay: 0, show: 'all', octaves: 2, low: 60 };
-try { Object.assign(state, JSON.parse(localStorage.getItem(KEY)) || {}); } catch (e) {}
+const state = { prog: 'blues12', key: 0, bpm: 84, swing: 100, mode: 'solo', parts: { drums: true, bass: true, comp: true }, level: 0.8, show: 'all', octaves: 2, low: 60 };
+try { Object.assign(state, JSON.parse(localStorage.getItem(KEY)) || {}); delete state.delay; } catch (e) {}
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) {} };
 
 let song = Theory.build(state.prog, state.key), at = 0, playing = false, marks = [], tally, last, queue = [], lock = null;
 const held = new Map(); // midi -> how to stop it
 const fresh = () => ({ target: 0, scale: 0, blue: 0, outside: 0 });
-const band = new Band(() => ({ ...state, song }), b => { queue.push(b); followTake(b); });
+const band = new Band(() => ({ ...state, song }), b => { queue.push(b); followTake(b); }, shift => { queue.forEach(q => q.time += shift); if (rec && rec.t0 !== null) rec.t0 += shift; });
 const chord = () => song.bars[at], next = () => song.bars[(at + 1) % song.bars.length];
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text) e.textContent = text; return e; };
 const say = (...bits) => $('feedback').replaceChildren(...bits.map(b => typeof b === 'string' ? b : el('span', b[1], b[0])));
@@ -31,7 +31,9 @@ function markChart(beat = -1) {
 const CLEF = 'M314 801Q300 854 291 906Q282 958 282 1012Q282 1059 288 1100Q295 1142 307 1177Q320 1217 341 1252Q362 1288 386 1311Q409 1334 427 1334Q451 1334 493 1249Q514 1206 524 1156Q534 1106 534 1049Q534 978 515 908Q496 837 460 775Q423 713 372 666L407 498Q422 500 432 501Q442 502 447 502Q508 502 556 468Q604 433 632 377Q661 321 661 254Q661 177 622 116Q582 54 503 25Q508 8 532 -117Q538 -147 541 -164Q544 -182 545 -195Q546 -208 546 -225Q546 -275 522 -314Q497 -354 456 -376Q414 -398 363 -398Q311 -398 271 -378Q231 -359 208 -324Q185 -290 185 -245Q185 -197 212 -165Q238 -133 287 -133Q329 -133 356 -164Q382 -194 382 -236Q382 -272 357 -299Q332 -326 292 -326H282Q308 -365 364 -365Q433 -365 472 -320Q511 -275 511 -205Q511 -188 507 -160Q503 -131 493 -91Q483 -51 478 -25Q472 1 470 12Q436 2 390 2Q304 2 222 52Q142 102 96 184Q50 266 50 361Q50 451 91 530Q132 609 192 675Q253 741 314 801ZM341 826Q364 838 390 870Q416 903 440 945Q464 987 479 1030Q494 1072 494 1106Q494 1142 483 1163Q472 1184 445 1184Q421 1184 398 1162Q376 1140 358 1104Q341 1067 331 1022Q321 977 321 930Q321 898 328 872Q334 846 341 826ZM495 55Q593 97 593 227Q593 270 571 306Q549 341 512 362Q475 383 429 383ZM398 379Q371 373 347 354Q323 334 308 306Q294 279 294 248Q294 223 307 196Q320 170 339 154Q352 142 365 136Q380 129 380 123Q380 120 370 117Q332 126 302 151Q271 176 254 212Q236 247 236 287Q236 330 254 370Q271 410 302 442Q334 474 374 490L345 641Q229 547 174 456Q120 366 120 277Q120 212 154 156Q188 100 247 66Q306 31 380 31Q400 31 420 35Q441 39 464 45Z';
 const FLAT = 'M50 615H81V225Q118 262 165 262Q197 262 223 240Q249 219 249 178Q249 146 230 119Q211 92 179 65L110 6Q91 -10 76 -26Q61 -41 50 -55ZM81 12Q107 40 125 64Q143 87 153 105Q164 124 170 140Q175 156 175 170Q175 198 162 210Q149 223 134 223Q118 223 102 212Q87 200 81 180Z';
 const SHARP = 'M97 46V189L50 177V277L97 290V486H128V298L195 314V509H226V322L275 333V234L226 220V77L275 89V-14L226 -26V-214H195V-34L128 -52V-247H97V-59L50 -71V32ZM195 70V214L128 197V54Z';
+let drawn = '';
 function drawStaff() {
+  const want = `${chord().symbol} ${next().symbol}`; if (want === drawn) return; drawn = want;
   const base = 92, gap = 10, y = step => base - (step - 30) * gap / 2, glyph = (d, x, yy) => `<path d="${d}" transform="translate(${x} ${yy}) scale(.04 -.04)"/>`; // step 30 = E above middle C
   let s = '';
   for (let i = 0; i < 5; i++) s += `<path d="M4 ${base - i * gap}H326" stroke="#a59b88"/>`;
@@ -73,8 +75,9 @@ function colourKeys() {
     let kind = Theory.classify(m, c); const mine = c.pcs.includes(m % 12);
     if (state.mode === 'chords') kind = mine ? 'target' : 'outside';
     if (kind === 'outside' || state.show === 'none' || (state.show === 'target' && kind !== 'target')) kind = '';
+    const label = kind ? Theory.nameIn(m, c, song.key) : ''; if (k.shown === kind + label) continue; k.shown = kind + label;
     k.classList.remove('target', 'scale', 'blue'); if (kind) k.classList.add(kind);
-    k.firstChild.textContent = kind ? Theory.nameIn(m, c, song.key) : '';
+    k.firstChild.textContent = label;
   }
 }
 function render(beat) {
@@ -86,15 +89,15 @@ function render(beat) {
 }
 
 // Playing notes. A MIDI piano can call noteOn and noteOff later in the same way.
-const heardNow = () => band.ctx ? band.ctx.currentTime - state.delay / 1000 : 0;
+const now = () => band.ctx ? band.ctx.currentTime : 0;
 function noteOn(m) {
   if (held.has(m)) return;
-  band.wake(); held.set(m, band.keyDown(m));
+  held.set(m, band.keyDown(m)); // sound first, then everything on screen
   if (rec && rec.t0 !== null) { const n = [m, position(), 0]; rec.notes.push(n); rec.open.set(m, n); }
   let c = chord(), kind = Theory.classify(m, c);
   // Playing just ahead of a change counts for the coming chord.
-  const change = queue.find(q => q.beat === 0 && q.time > heardNow());
-  if (playing && change && change.time - heardNow() < 0.15) { const n = song.bars[change.bar], k2 = Theory.classify(m, n), order = ['target', 'scale', 'blue', 'outside']; if (order.indexOf(k2) < order.indexOf(kind)) { c = n; kind = k2; } }
+  const change = queue.find(q => q.beat === 0 && q.time > now());
+  if (playing && change && change.time - now() < 0.15) { const n = song.bars[change.bar], k2 = Theory.classify(m, n), order = ['target', 'scale', 'blue', 'outside']; if (order.indexOf(k2) < order.indexOf(kind)) { c = n; kind = k2; } }
   if (state.mode === 'chords') kind = chord().pcs.includes(m % 12) ? 'target' : 'outside';
   const k = keyEls.get(m); if (k) k.classList.add('down', 'p-' + kind);
   if (state.mode === 'chords') return tryChord();
@@ -142,7 +145,7 @@ function endLoop() {
   else { const { target: t, scale: s, blue: b, outside: o } = tally; if (t + s + b + o) say('Last time through: ', [`${t} target`, 'target'], `, ${s + b} scale${b ? ' and blues' : ''}, `, [`${o} outside`, 'outside']); tally = fresh(); }
 }
 function frame() {
-  if (playing) { const t = heardNow(); while (queue.length && queue[0].time <= t) onBeat(queue.shift()); }
+  if (playing) { const t = now(); while (queue.length && queue[0].time <= t) onBeat(queue.shift()); }
   requestAnimationFrame(frame);
 }
 async function start(bar = at, countIn = true) {
@@ -161,7 +164,7 @@ function buttons() {
   $('play').textContent = playing ? 'Stop' : 'Play'; $('play').setAttribute('aria-pressed', playing);
   $('rec').setAttribute('aria-pressed', !!rec); if (!rec) $('rec').lastChild.textContent = 'Record';
   // Tempo, key and progression stay put while recording or listening, so the notes and band line up.
-  for (const id of ['prog', 'key', 'bpm', 'slower', 'faster', 'tap', 'swing', 'mSolo', 'mChords', 'delay', 'test']) $(id).disabled = !!(rec || listening);
+  for (const id of ['prog', 'key', 'bpm', 'slower', 'faster', 'tap', 'swing', 'mSolo', 'mChords']) $(id).disabled = !!(rec || listening);
   document.querySelectorAll('[data-part]').forEach(b => b.disabled = !!rec); drawTakes();
 }
 
@@ -172,7 +175,7 @@ try { takes = JSON.parse(localStorage.getItem(TAKES)) || []; } catch (e) {}
 const saveTakes = () => { try { localStorage.setItem(TAKES, JSON.stringify(takes)); kept = true; } catch (e) { kept = false; } };
 const settings = () => JSON.parse(JSON.stringify(Object.fromEntries(SETTINGS.map(k => [k, state[k]]))));
 const clock = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
-const round = v => Math.round(v * 1000) / 1000, position = () => round((heardNow() - rec.t0) * rec.set.bpm / 60);
+const round = v => Math.round(v * 1000) / 1000, position = () => round((now() - rec.t0) * rec.set.bpm / 60);
 function endNote(m) { const n = rec?.open.get(m); if (n) { n[2] = round(Math.max(0.05, position() - n[1])); rec.open.delete(m); } }
 function apply(s) { releaseAll(); Object.assign(state, s); song = Theory.build(state.prog, state.key); at = 0; marks = []; keyMenu(); drawChart(); drawKeys(); render(); sync(); }
 async function record() {
@@ -198,7 +201,7 @@ function followTake(b) {
   if (!listening) return;
   for (const [m, pos, dur] of listening.notes) {
     const p = pos < 0 && band.first === 0 ? 0 : pos; if (p < b.count || p >= b.count + 1) continue;
-    const t = b.time + (p - b.count) * b.len, secs = Math.max(0.08, dur * b.len), wait = (t - heardNow()) * 1000;
+    const t = b.time + (p - b.count) * b.len, secs = Math.max(0.08, dur * b.len), wait = (t - now()) * 1000;
     band.piano(m, t, 0.8, secs, band.bus.take);
     const id = `${m}@${pos}`; lit.set(id, setTimeout(() => { const k = keyEls.get(m), kind = Theory.classify(m, chord()); k?.classList.add('down', 'p-' + kind); lit.set(id, setTimeout(() => { lit.delete(id); if (!held.has(m)) k?.classList.remove('down', 'p-target', 'p-scale', 'p-blue', 'p-outside'); }, secs * 1000)); }, Math.max(0, wait)));
   }
@@ -225,7 +228,7 @@ function sync() {
   $('swingOut').textContent = state.swing === 0 ? 'Straight' : state.swing === 100 ? 'Full' : state.swing + '%';
   $('mSolo').setAttribute('aria-pressed', state.mode === 'solo'); $('mChords').setAttribute('aria-pressed', state.mode === 'chords');
   document.querySelectorAll('[data-part]').forEach(b => b.setAttribute('aria-pressed', state.parts[b.dataset.part]));
-  $('level').value = state.level * 100; $('show').value = state.show; $('delay').value = state.delay; $('delayOut').textContent = state.delay ? state.delay + ' ms' : 'Off';
+  $('level').value = state.level * 100; $('show').value = state.show;
   band.mix(); save();
 }
 function setSong(reset) {
@@ -243,36 +246,27 @@ const setMode = m => { if (state.mode === m) return; state.mode = m; state.parts
 $('mSolo').onclick = () => setMode('solo'); $('mChords').onclick = () => setMode('chords');
 document.querySelectorAll('[data-part]').forEach(b => b.onclick = () => { state.parts = { ...state.parts, [b.dataset.part]: !state.parts[b.dataset.part] }; sync(); });
 $('level').oninput = e => { state.level = e.target.value / 100; sync(); }; $('show').onchange = e => { state.show = e.target.value; colourKeys(); save(); };
-$('delay').oninput = e => { state.delay = +e.target.value; sync(); };
 const panel = (btn, id) => { const open = !!id && $(id).hidden; for (const [b, p] of [['more', 'panel'], ['takesBtn', 'takes']]) { const on = p === id && open; $(p).hidden = !on; $(b).setAttribute('aria-expanded', on); $(b).setAttribute('aria-pressed', on); } };
 $('more').onclick = () => panel('more', 'panel'); $('takesBtn').onclick = () => { drawTakes(); panel('takesBtn', 'takes'); };
 $('size').onclick = () => { state.octaves = state.octaves === 2 ? 3 : 2; state.low = Math.min(state.low, 96 - state.octaves * 12); if (state.octaves === 3 && state.low === 60) state.low = 48; drawKeys(); save(); };
 const shift = d => { state.low = Math.max(36, Math.min(96 - state.octaves * 12, state.low + d)); drawKeys(); save(); };
 $('down').onclick = () => shift(-12); $('up').onclick = () => shift(12); $('play').onclick = toggle;
 
-// Bluetooth delay test: how late are taps compared with when the clicks were sent?
-let test = null;
-$('test').onclick = async () => {
-  if (test) return;
-  if (playing) stop(); await band.wake(); const t0 = band.ctx.currentTime + 0.6, times = Array.from({ length: 12 }, (_, i) => t0 + i * 0.75); times.forEach(t => band.click(t));
-  test = { times, gaps: [] }; $('test').textContent = 'Tap here'; $('testText').textContent = 'Tap the button in time with each click you hear.';
-  setTimeout(() => {
-    const g = test.gaps.slice(2).sort((a, b) => a - b); test = null; $('test').textContent = 'Measure';
-    if (g.length < 5) { $('testText').textContent = 'That needed a few more taps. Press Measure to try again.'; return; }
-    state.delay = Math.max(0, Math.min(400, Math.round(g[g.length >> 1] * 200) * 5)); if (state.delay < 40) state.delay = 0; sync();
-    $('testText').textContent = state.delay ? `Set to ${state.delay} ms. Set it back to 0 when you unplug the Bluetooth headphones.` : 'No delay to correct.';
-  }, 10200);
-};
-const nearest = t => { const past = test.times.map(x => t - x).filter(d => d > -0.2 && d < 0.55); return past.length ? [past[past.length - 1]] : []; };
-$('test').addEventListener('pointerdown', () => { if (test) { test.gaps.push(...nearest(band.ctx.currentTime)); $('testText').textContent = `Keep tapping with the clicks (${test.gaps.length})`; } });
+// Keeping the sound prompt. If it starts running late, or the iPad has been asleep, swap in a fresh audio connection
+// at the end of the next touch (iPads only allow sound to start then), when no key is held.
+setInterval(() => band.check(), 1000);
+document.addEventListener('visibilitychange', () => { if (document.hidden) band.stale = true; });
+for (const t of ['touchend', 'click']) addEventListener(t, () => {
+  if (!band.ctx) return; if (band.stale && !held.size && !listening) band.renew(); else if (band.ctx.state !== 'running') band.wake().catch(() => {});
+}, true);
 
 // Offline
-const standalone = navigator.standalone || matchMedia('(display-mode: standalone)').matches;
+const VERSION = 6, standalone = navigator.standalone || matchMedia('(display-mode: standalone)').matches;
 async function offline() {
   if (!('serviceWorker' in navigator) || !/^https?:$/.test(location.protocol)) return $('status').textContent = '';
   try {
     await navigator.serviceWorker.register('sw.js'); await navigator.serviceWorker.ready; try { await navigator.storage?.persist?.(); } catch (e) {}
-    $('status').textContent = standalone ? 'Saved on this iPad. Works in airplane mode.' : 'To use this offline: in Safari, tap Share, then Add to Home Screen, and open it once from there.';
+    $('status').textContent = standalone ? `Saved on this iPad. Works in airplane mode. Version ${VERSION}.` : 'To use this offline: in Safari, tap Share, then Add to Home Screen, and open it once from there.';
   } catch (e) { $('status').textContent = standalone ? 'Not saved for offline use yet. Open it again while connected.' : ''; }
 }
 

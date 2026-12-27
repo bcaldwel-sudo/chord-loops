@@ -14,34 +14,87 @@
     latin: { kick: 'X.....x.....x...', clave: ['x.....x.....x...', '....x...x.......'], hat: 'x.o.x.o.x.o.x.o.', bass: [[0, 'R', 5], [6, '5', 5], [12, 'N', 4]], comp: [[0, 2], [4, 1], [6, 2], [10, 2], [14, 1]] }
   };
 
-  class Band {
-    // get() returns the current settings; onBeat is told when each beat will sound.
-    constructor(get, onBeat) { this.get = get; this.onBeat = onBeat; this.playing = false; this.samples = new Map(); }
+  const render = o => new Promise((ok, no) => { o.oncomplete = e => ok(e.renderedBuffer); const p = o.startRendering(); p?.catch?.(no); });
+  function drum(o, kind, noise) {
+    const nb = o.createBuffer(1, noise.length, o.sampleRate); nb.getChannelData(0).set(noise);
+    const tone = (type, f, f2, glide, amp, dur) => {
+      const s = o.createOscillator(), g = o.createGain(); s.type = type; s.frequency.setValueAtTime(f, 0); if (f2) s.frequency.exponentialRampToValueAtTime(f2, glide);
+      g.gain.setValueAtTime(amp, 0); g.gain.exponentialRampToValueAtTime(0.0008, dur); s.connect(g).connect(o.destination); s.start(0); s.stop(dur + 0.02);
+    };
+    const hiss = (type, f, amp, dur, q = 0.7) => {
+      const s = o.createBufferSource(), b = o.createBiquadFilter(), g = o.createGain(); s.buffer = nb; b.type = type; b.frequency.value = f; b.Q.value = q;
+      g.gain.setValueAtTime(amp, 0); g.gain.exponentialRampToValueAtTime(0.0008, dur); s.connect(b).connect(g).connect(o.destination); s.start(0); s.stop(dur + 0.02);
+    };
+    if (kind === 'kick') { tone('sine', 130, 48, 0.09, 0.9, 0.28); hiss('lowpass', 900, 0.15, 0.02); }
+    if (kind === 'snare') { tone('triangle', 210, 165, 0.05, 0.3, 0.12); hiss('bandpass', 2600, 0.6, 0.17, 0.6); }
+    if (kind === 'hat') hiss('highpass', 7500, 0.22, 0.05);
+    if (kind === 'ride') { hiss('highpass', 6500, 0.13, 0.32); tone('square', 5230, 0, 0, 0.012, 0.16); tone('square', 3710, 0, 0, 0.012, 0.12); }
+    if (kind === 'clave') tone('sine', 2450, 0, 0, 0.35, 0.06);
+    if (kind === 'click') tone('sine', 1400, 0, 0, 0.5, 0.06);
+  }
+  function bass(o, midi) {
+    const f = 440 * 2 ** ((midi - 69) / 12), g = o.createGain(), lp = o.createBiquadFilter();
+    lp.type = 'lowpass'; lp.frequency.setValueAtTime(1100, 0); lp.frequency.exponentialRampToValueAtTime(260, 0.3);
+    g.gain.setValueAtTime(0.0001, 0); g.gain.exponentialRampToValueAtTime(0.5, 0.008); g.gain.setTargetAtTime(0.22, 0.02, 0.25); g.gain.setTargetAtTime(0, 2.6, 0.08);
+    for (const [type, amp] of [['sine', 0.8], ['triangle', 0.4], ['sawtooth', 0.12]]) { const s = o.createOscillator(), a = o.createGain(); s.type = type; s.frequency.value = f; a.gain.value = amp; s.connect(a).connect(lp); s.start(0); }
+    lp.connect(g).connect(o.destination);
+  }
+  const AC = root.AudioContext || root.webkitAudioContext, OAC = root.OfflineAudioContext || root.webkitOfflineAudioContext;
+  const DRUM_SECS = { kick: 0.32, snare: 0.22, hat: 0.09, ride: 0.36, clave: 0.09, click: 0.09 };
 
-    setup() {
-      if (this.ctx) return;
-      const AC = root.AudioContext || root.webkitAudioContext, ctx = this.ctx = new AC({ latencyHint: 'interactive' });
-      this.master = ctx.createGain(); this.master.gain.value = 0.85;
-      const comp = ctx.createDynamicsCompressor(); comp.threshold.value = -12; comp.ratio.value = 4;
+  // Every sound is made once, up front. While playing, a note is only a recording and a volume control,
+  // both thrown away when they finish, so an older iPad never has much to do and nothing piles up.
+  class Band {
+    // get() returns the current settings; onBeat is told when each beat will sound; onShift when the audio clock is replaced.
+    constructor(get, onBeat, onShift = () => {}) { Object.assign(this, { get, onBeat, onShift, playing: false, samples: new Map(), bassSounds: new Map(), drumSounds: {}, stale: false }); }
+
+    setup() { if (!this.ctx) this.attach(new AC({ latencyHint: 'interactive' })); }
+    attach(ctx) {
+      this.ctx = ctx; const gain = v => { const g = ctx.createGain(); g.gain.value = v; return g; };
+      this.master = gain(0.85); const comp = ctx.createDynamicsCompressor(); comp.threshold.value = -12; comp.ratio.value = 4;
       this.master.connect(comp).connect(ctx.destination);
-      const len = ctx.sampleRate * 1.3 | 0, ir = ctx.createBuffer(2, len, ctx.sampleRate);
-      for (let ch = 0; ch < 2; ch++) { const d = ir.getChannelData(ch); for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 3.2); }
-      const rev = ctx.createConvolver(); rev.buffer = ir;
-      this.send = ctx.createGain(); this.send.gain.value = 0.16; this.send.connect(rev).connect(this.master);
-      this.keys = ctx.createGain(); this.keys.gain.value = 0.8; this.keys.connect(this.master); this.keys.connect(this.send);
-      const n = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate), nd = n.getChannelData(0);
-      for (let i = 0; i < nd.length; i++) nd[i] = Math.random() * 2 - 1;
-      this.noise = n;
+      this.keys = gain(0.62); this.keys.connect(ctx.destination); // straight out: the compressor would add a few milliseconds
+      this.mark = null; this.slow = 0;
     }
     async prepare() {
-      this.setup();
-      for (let m = 36; m <= 99; m += 3) { this.sample(m); await new Promise(r => setTimeout(r)); }
+      this.setup(); const rest = () => new Promise(r => setTimeout(r));
+      const sr = 32000, noise = new Float32Array(sr); for (let i = 0; i < sr; i++) noise[i] = Math.random() * 2 - 1;
+      const band = Promise.all([...Object.keys(DRUM_SECS).map(async k => { const o = new OAC(1, sr * DRUM_SECS[k] | 0, sr); drum(o, k, noise); this.drumSounds[k] = await render(o); }),
+        ...[30, 33, 36, 39, 42, 45, 48, 51, 54, 57, 60].map(async m => { const o = new OAC(1, sr * 3, sr); bass(o, m); this.bassSounds.set(m, await render(o)); })]);
+      for (const m of [60, 66, 72, 78, 54, 84, 63, 69, 75, 81, 57, 48, 51, 87, 90, 45, 42, 93, 39, 36, 96, 99]) { this.sample(m); await rest(); }
+      await band;
+      this.ready = true;
     }
+
     // Call from a tap: iPads keep sound off until then.
     wake() {
       this.setup();
-      try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (e) {}
+      if (!this.asked) { this.asked = true; try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (e) {} }
       return this.ctx.state === 'running' ? Promise.resolve() : this.ctx.resume();
+    }
+    // Swap in a new audio connection, which is what restarting the app does, without stopping the music.
+    async renew() {
+      if (this.renewing || !this.ctx) return; this.renewing = true;
+      const ctx = new AC({ latencyHint: 'interactive' });
+      try {
+        await Promise.race([ctx.resume(), new Promise((_, no) => setTimeout(no, 1500))]);
+        while (ctx.currentTime === 0) await new Promise(r => setTimeout(r, 5));
+        const old = this.ctx, oldBus = this.bus, shift = ctx.currentTime - old.currentTime; this.attach(ctx);
+        if (this.playing) { this.makeBus(); this.next += shift; }
+        this.onShift(shift); this.stale = false; this.renewedAt = performance.now();
+        setTimeout(() => { oldBus?.all.disconnect(); old.close().catch(() => {}); }, 2500); // let ringing notes finish
+      } catch (e) { ctx.close().catch(() => {}); }
+      this.renewing = false;
+    }
+    // Is sound coming out late, or is the iPad failing to keep up? Asked about once a second.
+    check() {
+      const c = this.ctx; if (!c || c.state !== 'running' || document.hidden) { this.mark = null; return; }
+      const wall = performance.now(), audio = c.currentTime, was = this.mark; this.mark = { wall, audio }; if (!was || wall - was.wall > 3000) return;
+      const lagging = (audio - was.audio) / ((wall - was.wall) / 1000) < 0.93, t = c.getOutputTimestamp?.();
+      const late = t && t.performanceTime > 0 ? audio - (t.contextTime + (wall - t.performanceTime) / 1000) : 0;
+      this.slow = lagging || late > 0.12 ? this.slow + 1 : 0;
+      // At most twice a minute, in case the delay is outside the app.
+      if (this.slow >= 2 && !(wall - this.renewedAt < 30000)) this.stale = true;
     }
 
     // A struck-string tone: stacked partials, each fading at its own rate.
@@ -51,72 +104,60 @@
       const buf = this.ctx.createBuffer(1, len, sr), out = buf.getChannelData(0), B = 0.0002 + (m - 36) * 0.00001;
       for (let p = 1; p <= 16; p++) {
         const f = f0 * p * Math.sqrt(1 + B * p * p); if (f > 9000) break;
-        const amp = Math.pow(p, -1.25 - (m - 36) * 0.008) * (p % 8 === 0 ? 0.25 : 1);
+        const amp = Math.pow(p, -1.3 - (m - 36) * 0.008) * (p % 8 === 0 ? 0.25 : 1) / (1 + (f / 7000) ** 2);
         for (const [det, share, slow] of [[-0.0003, 0.6, 1], [0.0004, 0.4, 0.45]]) {
           const w = 2 * Math.PI * f * (1 + det) / sr, k = 2 * Math.cos(w), fall = Math.exp(-(1.1 + p * 0.42 + (m - 36) * 0.035) * slow / sr);
           let a = 0, b = Math.sin(w), g = amp * share;
           for (let i = 0; i < len; i++) { out[i] += a * g; const c = k * b - a; a = b; b = c; g *= fall; }
         }
       }
-      for (let i = 0, e = 0.12; i < sr * 0.02; i++) { out[i] += (Math.random() * 2 - 1) * e; e *= 0.993; }
+      for (let i = 0, e = 0.1; i < sr * 0.02; i++) { out[i] += (Math.random() * 2 - 1) * e; e *= 0.993; }
       let peak = 0; for (let i = 0; i < len; i++) peak = Math.max(peak, Math.abs(out[i]));
       const tail = sr * 0.2; for (let i = 0; i < len; i++) out[i] *= 0.7 / peak * Math.min(1, i / 40) * Math.min(1, (len - i) / tail);
       this.samples.set(m, buf); return buf;
     }
+    // The closest sound that is ready. A key press never waits for one to be made.
+    nearest(map, midi) { let best = null; for (const m of map.keys()) if (best === null || Math.abs(m - midi) < Math.abs(best - midi)) best = m; return best; }
+    play(buffer, t, vol, dest, rate = 1) {
+      const s = this.ctx.createBufferSource(), g = this.ctx.createGain(); s.buffer = buffer; s.playbackRate.value = rate; g.gain.value = vol;
+      s.connect(g).connect(dest); s.onended = () => { s.disconnect(); g.disconnect(); }; s.start(t);
+      return (at, fade = 0.08) => { try { g.gain.cancelScheduledValues(at); g.gain.setValueAtTime(vol, at); g.gain.setTargetAtTime(0, at, fade); s.stop(at + fade * 7); } catch (e) {} };
+    }
     piano(midi, t, vel, dur, dest) {
-      const near = Math.max(36, Math.min(99, 36 + Math.round((midi - 36) / 3) * 3)), ctx = this.ctx, s = ctx.createBufferSource(), g = ctx.createGain(), lp = ctx.createBiquadFilter();
-      s.buffer = this.sample(near); s.playbackRate.value = 2 ** ((midi - near) / 12);
-      lp.type = 'lowpass'; lp.frequency.value = 900 + vel * 7000; g.gain.value = vel * 0.55;
-      s.connect(lp).connect(g).connect(dest); s.start(t);
-      const stop = at => { g.gain.cancelScheduledValues(at); g.gain.setValueAtTime(vel * 0.55, at); g.gain.setTargetAtTime(0, at, 0.07); s.stop(at + 0.5); };
-      if (dur) stop(t + dur);
-      return stop;
+      const m = this.nearest(this.samples, midi); if (m === null) return () => {};
+      const stop = this.play(this.samples.get(m), t, vel * 0.55, dest, 2 ** ((midi - m) / 12)); if (dur) stop(t + dur); return stop;
     }
-    keyDown(midi) { this.setup(); const stop = this.piano(midi, this.ctx.currentTime, 0.8, 0, this.keys); return () => stop(this.ctx.currentTime); }
-
-    hit(kind, t, vel) {
-      const ctx = this.ctx, out = ctx.createGain(); out.connect(this.bus.drums);
-      const tone = (type, f, f2, glide, amp, dur) => {
-        const o = ctx.createOscillator(), g = ctx.createGain(); o.type = type; o.frequency.setValueAtTime(f, t); if (f2) o.frequency.exponentialRampToValueAtTime(f2, t + glide);
-        g.gain.setValueAtTime(amp * vel, t); g.gain.exponentialRampToValueAtTime(0.0008, t + dur); o.connect(g).connect(out); o.start(t); o.stop(t + dur + 0.02);
-      };
-      const hiss = (type, f, amp, dur, q = 0.7) => {
-        const s = ctx.createBufferSource(), b = ctx.createBiquadFilter(), g = ctx.createGain(); s.buffer = this.noise; b.type = type; b.frequency.value = f; b.Q.value = q;
-        g.gain.setValueAtTime(amp * vel, t); g.gain.exponentialRampToValueAtTime(0.0008, t + dur); s.connect(b).connect(g).connect(out); s.start(t, Math.random() * 0.4); s.stop(t + dur + 0.02);
-      };
-      if (kind === 'kick') { tone('sine', 130, 48, 0.09, 0.9, 0.28); hiss('lowpass', 900, 0.15, 0.02); }
-      if (kind === 'snare') { tone('triangle', 210, 165, 0.05, 0.3, 0.12); hiss('bandpass', 2600, 0.6, 0.17, 0.6); }
-      if (kind === 'hat') hiss('highpass', 7500, 0.22, 0.05);
-      if (kind === 'ride') { hiss('highpass', 6500, 0.13, 0.32); tone('square', 5230, 0, 0, 0.012, 0.16); tone('square', 3710, 0, 0, 0.012, 0.12); }
-      if (kind === 'clave') tone('sine', 2450, 0, 0, 0.35, 0.06);
-      if (kind === 'click') tone('sine', vel > 0.9 ? 1600 : 1100, 0, 0, 0.5, 0.06);
+    keyDown(midi) {
+      this.setup(); const ctx = this.ctx;
+      if (ctx.state === 'running') { const stop = this.piano(midi, 0, 0.8, 0, this.keys); return () => stop(ctx.currentTime); }
+      // Sound is still waking up: play the note once it has, but only if the key is still down.
+      let up = false, stop = null; this.wake().then(() => { if (!up) stop = this.piano(midi, 0, 0.8, 0, this.keys); }, () => {});
+      return () => { up = true; stop?.(ctx.currentTime); };
     }
-    bassNote(midi, t, dur) {
-      const ctx = this.ctx, f = 440 * 2 ** ((midi - 69) / 12), g = ctx.createGain(), lp = ctx.createBiquadFilter();
-      lp.type = 'lowpass'; lp.frequency.setValueAtTime(1100, t); lp.frequency.exponentialRampToValueAtTime(260, t + 0.3);
-      g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.5, t + 0.008); g.gain.setTargetAtTime(0.22, t + 0.02, 0.25); g.gain.setTargetAtTime(0, t + dur * 0.9, 0.03);
-      for (const [type, mult, amp] of [['sine', 1, 0.8], ['triangle', 1, 0.4], ['sawtooth', 1, 0.12]]) { const o = ctx.createOscillator(), a = ctx.createGain(); o.type = type; o.frequency.value = f * mult; a.gain.value = amp; o.connect(a).connect(lp); o.start(t); o.stop(t + dur + 0.25); }
-      lp.connect(g).connect(this.bus.bass);
-    }
+    hit(kind, t, vel, dest = this.bus.drums) { const b = this.drumSounds[kind]; if (b) this.play(b, t, vel, dest, kind === 'click' && vel > 0.9 ? 1.25 : 0.985 + Math.random() * 0.03); }
+    bassNote(midi, t, dur) { const m = this.nearest(this.bassSounds, midi); if (m !== null) this.play(this.bassSounds.get(m), t, 1, this.bus.bass, 2 ** ((midi - m) / 12))(t + dur * 0.9, 0.03); }
 
     mix(ramp = 0.03) {
       if (!this.bus) return;
       const s = this.get(), t = this.ctx.currentTime;
       for (const [k, lv] of [['drums', 0.55], ['bass', 0.75], ['comp', 0.5]]) this.bus[k].gain.setTargetAtTime(s.parts[k] ? lv * s.level : 0, t, ramp);
     }
-    start(bar = 0, countIn = true) {
-      this.stop(); const ctx = this.ctx;
-      this.bus = { all: ctx.createGain() }; this.bus.all.connect(this.master);
-      for (const k of ['drums', 'bass', 'comp']) { this.bus[k] = ctx.createGain(); this.bus[k].gain.value = 0; this.bus[k].connect(this.bus.all); }
-      this.bus.comp.connect(this.send); this.bus.click = ctx.createGain(); this.bus.click.connect(this.bus.all);
-      this.bus.take = ctx.createGain(); this.bus.take.connect(this.keys); // recorded notes being played back
+    makeBus() {
+      const ctx = this.ctx, b = this.bus = { all: ctx.createGain() }; b.all.connect(this.master);
+      for (const k of ['drums', 'bass', 'comp', 'click']) { b[k] = ctx.createGain(); b[k].gain.value = k === 'click' ? 1 : 0; }
+      b.drums.connect(b.all); b.bass.connect(b.all); b.click.connect(b.all);
+      const soft = ctx.createBiquadFilter(); soft.type = 'lowpass'; soft.frequency.value = 4400; b.comp.connect(soft).connect(b.all); // one filter for the whole backing piano
+      b.take = ctx.createGain(); b.take.connect(this.keys); // recorded notes being played back
       this.mix(0.001);
+    }
+    start(bar = 0, countIn = true) {
+      this.stop(); const ctx = this.ctx; this.makeBus();
       this.playing = true; this.bar = bar; this.beat = this.count = this.first = countIn ? -4 : 0; this.next = ctx.currentTime + 0.12; this.voice = null;
       this.timer = setInterval(() => this.tick(), 25); this.tick();
     }
     stop() {
       clearInterval(this.timer); this.playing = false;
-      if (this.bus) { const b = this.bus; b.all.gain.setTargetAtTime(0, this.ctx.currentTime, 0.02); for (const k of ['comp', 'take']) b[k].gain.setTargetAtTime(0, this.ctx.currentTime, 0.02); setTimeout(() => { for (const k of ['all', 'comp', 'take']) b[k].disconnect(); }, 200); this.bus = null; }
+      if (this.bus) { const b = this.bus, t = this.ctx.currentTime; for (const k of ['all', 'take']) b[k].gain.setTargetAtTime(0, t, 0.02); setTimeout(() => { b.all.disconnect(); b.take.disconnect(); }, 200); this.bus = null; }
     }
     jump(bar) { this.bar = bar; if (this.beat >= 0) this.beat = 0; }
     tick() {
@@ -126,7 +167,7 @@
         const s = this.get(), len = 60 / s.bpm;
         if (this.bar >= s.song.bars.length) this.bar = 0;
         this.onBeat({ time: this.next, bar: this.bar, beat: this.beat, count: this.count++, len });
-        if (this.beat < 0) { const d = this.bus.drums; this.bus.drums = this.bus.click; this.hit('click', this.next, this.beat === -4 ? 1 : 0.7); this.bus.drums = d; }
+        if (this.beat < 0) this.hit('click', this.next, this.beat === -4 ? 1 : 0.6, this.bus.click);
         else this.schedule(s, this.next, len);
         this.next += len;
         if (++this.beat > 3) { this.beat = 0; this.bar = (this.bar + 1) % s.song.bars.length; }
@@ -147,7 +188,6 @@
       if (this.beat === 0 || !this.voice) this.voice = Theory.voicing(chord, this.voice);
       for (const [step, l] of feel.comp) if (here(step)) this.voice.forEach((m, i) => this.piano(m, at(step) + i * 0.004, 0.5, len * l / 4, this.bus.comp));
     }
-    click(t) { this.setup(); const keep = this.bus; this.bus = { drums: this.master }; this.hit('click', t, 1); this.bus = keep; }
   }
   root.Band = Band;
 })(self);

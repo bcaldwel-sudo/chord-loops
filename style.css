@@ -68,7 +68,7 @@ h1{font:400 clamp(34px,4vw,46px)/1.15 Script,"Snell Roundhand",cursive;padding-r
 .k{flex:none;display:inline-grid;width:16px;height:16px}
 .k.target{background:var(--gold);border-radius:50%}.k.scale{border:2px solid var(--soft);border-radius:50%}.k.blue{background:#8fb1ff;border-radius:3px}
 .felt{height:7px;background:linear-gradient(#4f0c17,#8d1a2d)}
-#keys{position:relative;flex:0 0 clamp(190px,36vh,380px);display:flex;touch-action:none;background:#0a0908;overflow:hidden}
+#keys{contain:layout paint;position:relative;flex:0 0 clamp(190px,36vh,380px);display:flex;touch-action:none;background:#0a0908;overflow:hidden}
 #keys>div{display:flex;flex-direction:column;justify-content:flex-end;align-items:center;padding-bottom:12px}
 .w{flex:1;background:linear-gradient(#b9ae9a,#efe8d9 9%,#fdf9ef 40%,#fffdf6 94%,#d9cfba);border-radius:0 0 6px 6px;margin:0 1px;color:var(--ink);box-shadow:inset -2px 0 3px #8a7a5a40}
 .bk{position:absolute;top:0;height:61%;background:linear-gradient(90deg,#4a4540,#0f0d0c 16% 82%,#2c2825);border-radius:0 0 5px 5px;z-index:1;box-shadow:3px 5px 7px #0007,inset 0 -9px 7px -4px #6b645c}
