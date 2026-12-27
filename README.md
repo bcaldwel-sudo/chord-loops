@@ -8,3 +8,7 @@ A piano practice app: loop a chord progression with a backing band, see the best
 - `sw.js`: saves the app for offline use. Change `VERSION` whenever any other file changes.
 
 Fonts (Great Vibes and Lora) and the music symbols (Noto Music) are under the SIL Open Font License; see `licenses`.
+
+## Progressions
+
+There are 34, grouped by style: blues, jazz, pop, rock, gospel, funk and Latin. Each one works in all 12 keys and is defined in `theory.js`.
