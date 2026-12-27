@@ -147,5 +147,5 @@
     }
     return best;
   }
-  return { PROGRESSIONS, build, classify, nameIn, checkChord, voicing, keyNote, name, pc, mod };
+  return { PROGRESSIONS, build, buildChord, classify, nameIn, checkChord, voicing, keyNote, name, pc, mod };
 });

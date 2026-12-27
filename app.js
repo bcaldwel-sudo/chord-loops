@@ -1,14 +1,23 @@
 {
 const $ = id => document.getElementById(id), KEY = 'chord-loops';
-const state = { prog: 'blues12', key: 0, bpm: 84, swing: 100, mode: 'solo', parts: { drums: true, bass: true, comp: true }, level: 0.8, show: 'all', octaves: 2, low: 60 };
+const state = { prog: 'blues12', key: 0, bpm: 84, swing: 100, mode: 'solo', parts: { drums: true, bass: true, comp: true }, level: 0.8, show: 'all', octaves: 2, low: 60, view: 'loops', tune: null, tempos: {}, repeat: false, tuneStyle: 'Any', mood: 'Any' };
 try { Object.assign(state, JSON.parse(localStorage.getItem(KEY)) || {}); delete state.delay; } catch (e) {}
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) {} };
 
-let song = Theory.build(state.prog, state.key), at = 0, playing = false, marks = [], tally, last, queue = [], lock = null;
+// A loop is one progression over and over. A song has parts (song.sections), and each of its bars knows its part.
+const inSong = () => state.view === 'songs' && !!state.tune;
+const compose = () => inSong() ? Songs.build(state.tune, state.key) : Theory.build(state.prog, state.key);
+const whole = { from: 0, get to() { return song.bars.length; } }, part = (i = at) => song.bars[i].sec || whole;
+const nextBar = i => { const p = part(i); return i + 1 < p.to ? i + 1 : !song.sections || state.repeat ? p.from : i + 1 < song.bars.length ? i + 1 : -1; };
+// In a solo she always improvises, and the backing piano comes back in even if she is playing the chords elsewhere.
+const soloing = (i = at) => part(i).type === 'solo', mode = () => soloing() ? 'solo' : state.mode;
+let coming = 0; const parts = () => state.mode === 'chords' && soloing(coming) ? { ...state.parts, comp: true } : state.parts;
+
+let song, at = 0, playing = false, marks = [], tally, last, queue = [], lock = null;
 const held = new Map(); // midi -> how to stop it
 const fresh = () => ({ target: 0, scale: 0, blue: 0, outside: 0 });
-const band = new Band(() => ({ ...state, song }), b => { queue.push(b); followTake(b); }, shift => { queue.forEach(q => q.time += shift); if (rec && rec.t0 !== null) rec.t0 += shift; });
-const chord = () => song.bars[at], next = () => song.bars[(at + 1) % song.bars.length];
+const band = new Band(() => ({ ...state, parts: parts(), song, nextBar }), b => { queue.push(b); if (b.end) return; if (b.beat === 0 && song.sections) { coming = b.bar; band.mix(0.005); } followTake(b); }, shift => { queue.forEach(q => q.time += shift); if (rec && rec.t0 !== null) rec.t0 += shift; });
+const chord = () => song.bars[at], next = () => song.bars[Math.max(0, nextBar(at))];
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text) e.textContent = text; return e; };
 const say = (...bits) => $('feedback').replaceChildren(...bits.map(b => typeof b === 'string' ? b : el('span', b[1], b[0])));
 const list = ns => ns.map(Theory.name).join(' and ');
@@ -19,12 +28,27 @@ $('prog').append(...groups.map(g => { const o = document.createElement('optgroup
 function keyMenu() { $('key').replaceChildren(...Array.from({ length: 12 }, (_, i) => new Option(Theory.name(Theory.keyNote(song.prog, i)) + (song.prog.minor ? ' minor' : ''), i))); $('key').value = state.key; }
 
 // Chart
+let shownPart = null;
 function drawChart() {
-  $('style').textContent = song.prog.group; $('songName').textContent = `${song.prog.name}, key of ${song.keyName}`;
-  $('chart').replaceChildren(...song.bars.map((c, i) => { const b = el('button', '', c.symbol); b.append(el('b'), el('small')); b.onclick = () => { if (rec || listening) return; if (playing) { band.jump(i); return; } at = i; marks = []; render(); tryChord(); }; return b; }));
+  const p = shownPart = part(); if (!song.sections) { $('style').textContent = song.prog.group; $('songName').textContent = `${song.prog.name}, key of ${song.keyName}`; } else $('style').textContent = p.name;
+  $('chart').replaceChildren(...song.bars.slice(p.from, p.to).map((c, n) => { const i = p.from + n; const b = el('button', '', c.symbol); b.append(el('b'), el('small')); b.onclick = () => { if (rec || listening) return; if (playing) { band.jump(i); return; } at = i; marks = []; render(); tryChord(); }; return b; }));
 }
 function markChart(beat = -1) {
-  [...$('chart').children].forEach((b, i) => { b.className = (i === at ? 'on ' : '') + (marks[i] || ''); b.style.setProperty('--w', beat < 0 ? '0%' : (beat + 1) * 25 + '%'); b.lastChild.textContent = marks[i] === 'hit' ? '✓' : marks[i] === 'miss' ? '–' : ''; b.setAttribute('aria-label', `Bar ${i + 1}, ${song.bars[i].symbol}`); });
+  if (part() !== shownPart) drawChart(); const base = part().from;
+  [...$('chart').children].forEach((b, n) => { const i = base + n; b.className = (i === at ? 'on ' : '') + (marks[i] || ''); b.style.setProperty('--w', beat < 0 ? '0%' : (beat + 1) * 25 + '%'); b.lastChild.textContent = marks[i] === 'hit' ? '✓' : marks[i] === 'miss' ? '–' : ''; b.setAttribute('aria-label', `Bar ${n + 1}, ${song.bars[i].symbol}`); });
+  if (song.sections) markMap(beat);
+}
+
+// Song map: every part in order, how far through this one she is, and what comes next.
+function drawMap() {
+  document.body.classList.toggle('song', state.view === 'songs'); $('view').textContent = state.view === 'songs' ? 'Loops' : 'Songs'; if (!song.sections) return;
+  $('map').replaceChildren(...song.sections.map(p => { const b = el('button', p.type === 'solo' ? 'solo' : '', p.name); b.append(el('b')); b.disabled = !!(rec || listening); b.onclick = () => { if (playing) { band.jump(p.from); return; } at = p.from; marks = []; render(); }; return b; }));
+}
+function markMap(beat) {
+  const p = part(), left = p.to - at, after = song.sections[p.n + 1];
+  [...$('map').children].forEach((b, i) => { b.setAttribute('aria-current', i === p.n); b.classList.toggle('soon', i === p.n + 1 && left <= 2 && playing && !state.repeat); b.style.setProperty('--w', i === p.n && beat >= 0 ? `${((at - p.from) * 4 + beat + 1) * 25 / (p.to - p.from)}%` : '0%'); });
+  const m = $('map'), b = m.children[p.n]; if (b && m.scrollWidth > m.clientWidth && b !== m.seen) { m.seen = b; m.scrollLeft = b.offsetLeft - m.offsetLeft - m.clientWidth / 3; }
+  $('songName').textContent = state.repeat ? 'Repeating' : !after ? 'The last part' : !playing || left > 4 ? `Then ${after.name}` : left > 1 ? `${after.name} in ${left} bars` : `${after.name} next`;
 }
 
 // Staff
@@ -73,7 +97,7 @@ function colourKeys() {
   const c = chord();
   for (const [m, k] of keyEls) {
     let kind = Theory.classify(m, c); const mine = c.pcs.includes(m % 12);
-    if (state.mode === 'chords') kind = mine ? 'target' : 'outside';
+    if (mode() === 'chords') kind = mine ? 'target' : 'outside';
     if (kind === 'outside' || state.show === 'none' || (state.show === 'target' && kind !== 'target')) kind = '';
     const label = kind ? Theory.nameIn(m, c, song.key) : ''; if (k.shown === kind + label) continue; k.shown = kind + label;
     k.classList.remove('target', 'scale', 'blue'); if (kind) k.classList.add(kind);
@@ -81,7 +105,7 @@ function colourKeys() {
   }
 }
 function render(beat) {
-  markChart(beat); drawStaff(); colourKeys(); const c = chord(), chords = state.mode === 'chords';
+  markChart(beat); drawStaff(); colourKeys(); const c = chord(), chords = mode() === 'chords';
   $('scaleName').textContent = chords ? `${c.symbol}: ${c.tones.map(Theory.name).join(' ')}` : c.scaleName + (c.blue.length ? ' plus blues notes' : '');
   $('scaleText').replaceChildren(...(chords ? ['Hold these together, in any order.'] : ['Aim for ', el('b', '', list(c.targets)), '.' + (c.sameAs ? ` Same notes as ${c.sameAs}.` : '')]));
   $('blueKey').hidden = chords || !song.bars.some(b => b.blue.length); document.querySelector('.k.scale').parentNode.hidden = chords;
@@ -98,9 +122,9 @@ function noteOn(m) {
   // Playing just ahead of a change counts for the coming chord.
   const change = queue.find(q => q.beat === 0 && q.time > now());
   if (playing && change && change.time - now() < 0.15) { const n = song.bars[change.bar], k2 = Theory.classify(m, n), order = ['target', 'scale', 'blue', 'outside']; if (order.indexOf(k2) < order.indexOf(kind)) { c = n; kind = k2; } }
-  if (state.mode === 'chords') kind = chord().pcs.includes(m % 12) ? 'target' : 'outside';
+  if (mode() === 'chords') kind = chord().pcs.includes(m % 12) ? 'target' : 'outside';
   const k = keyEls.get(m); if (k) k.classList.add('down', 'p-' + kind);
-  if (state.mode === 'chords') return tryChord();
+  if (mode() === 'chords') return tryChord();
   if (playing && tally && !listening) tally[kind]++;
   const text = { target: `target note of ${c.symbol}`, scale: c.pcs.includes(m % 12) ? `in the ${c.symbol} chord` : 'in the scale', blue: 'blues note', outside: 'outside the scale, fine in passing' }[kind];
   say([Theory.nameIn(m, c, song.key), kind], ': ' + text);
@@ -108,7 +132,7 @@ function noteOn(m) {
 function noteOff(m) { const stop = held.get(m); if (!stop) return; stop(); held.delete(m); endNote(m); const k = keyEls.get(m); if (k) k.classList.remove('down', 'p-target', 'p-scale', 'p-blue', 'p-outside'); }
 function releaseAll() { [...held.keys()].forEach(noteOff); touches.clear(); }
 function tryChord() {
-  if (state.mode !== 'chords' || !held.size) return;
+  if (mode() !== 'chords' || !held.size) return;
   const c = chord(), r = Theory.checkChord([...held.keys()], c), names = ps => ps.map(p => Theory.nameIn(p, c, song.key)).join(' and ');
   if (r.ok) { marks[at] = 'hit'; markChart(beatNow); say([`${c.symbol} is right`, 'target']); }
   else if (r.extra.length) say([`${names(r.extra)} ${r.extra.length > 1 ? "aren't" : "isn't"} in ${c.symbol}`, 'outside']);
@@ -129,34 +153,42 @@ addEventListener('blur', releaseAll);
 // Following the band
 let beatNow = -1;
 function onBeat(b) {
+  if (b.end) return finish();
   beatNow = b.beat; if (rec) $('rec').lastChild.textContent = clock(Math.max(0, b.count) * b.len);
   if (listening && b.count >= listening.beats) return stop();
   if (b.beat < 0) { at = b.bar; render(-1); say(`Count in: ${b.beat + 5}`); return; }
   if (b.beat > 0) return markChart(b.beat);
-  if (state.mode === 'chords' && started && !marks[at]) marks[at] = 'miss';
-  if (started && b.bar === 0) endLoop();
+  if (mode() === 'chords' && started && !marks[at]) marks[at] = 'miss';
+  if (b.bar === part(b.bar).from) { const told = started && endLoop(); if (song.sections && !listening) introduce(b.bar, told); }
   at = b.bar; marks[at] = ''; started = true; render(0);
-  if (state.mode === 'chords' && held.size) tryChord();
+  if (mode() === 'chords' && held.size) tryChord();
 }
 let started = false;
 function endLoop() {
-  if (listening) return;
-  if (state.mode === 'chords') { const n = marks.filter(m => m === 'hit').length; say(`Last time through: ${n} of ${song.bars.length} chords`); marks = []; }
-  else { const { target: t, scale: s, blue: b, outside: o } = tally; if (t + s + b + o) say('Last time through: ', [`${t} target`, 'target'], `, ${s + b} scale${b ? ' and blues' : ''}, `, [`${o} outside`, 'outside']); tally = fresh(); }
+  if (listening) return false;
+  const p = part(), when = p.name || 'Last time through';
+  if (mode() === 'chords') { const n = marks.slice(p.from, p.to).filter(m => m === 'hit').length; say(`${when}: ${n} of ${p.to - p.from} chords`); marks = []; return true; }
+  else { const { target: t, scale: s, blue: b, outside: o } = tally; if (t + s + b + o) say(`${when}: `, [`${t} target`, 'target'], `, ${s + b} scale${b ? ' and blues' : ''}, `, [`${o} outside`, 'outside']); tally = fresh(); return t + s + b + o > 0; }
 }
+// What to try in a part she has just reached. A result from the part before stays up instead, except going into a solo.
+const TIPS = { intro: 'Intro: listen for the feel.', verse: 'Verse: keep it simple, the band is lighter here.', pre: 'Pre-chorus: build it up.', chorus: 'Chorus: play out, the band is at its fullest.', bridge: 'Bridge: something new. Watch the chords.', solo: 'Solo: this one is yours. The band leaves you room.', end: 'Ending: land on the last chord and let it ring.' };
+function introduce(bar, told) { const p = part(bar); if (!told || (p.type === 'solo' && part() !== p)) say(TIPS[p.type]); }
+function finish() { const quiet = rec || listening, t = song.prog.name; stop(true); if (!quiet) say(['The end.', 'target'], ` That was ${t}. Play it again, or tap New song.`); }
 function frame() {
   if (playing) { const t = now(); while (queue.length && queue[0].time <= t) onBeat(queue.shift()); }
   requestAnimationFrame(frame);
 }
-async function start(bar = at, countIn = true) {
+async function start(bar = song.sections ? part().from : at, countIn = true) {
+  coming = bar;
   try { await Promise.race([band.wake(), new Promise(r => setTimeout(r, 500))]); } catch (e) {} // older iPads can leave this hanging
   queue = []; marks = []; tally = fresh(); started = false; playing = true; band.start(bar, countIn); buttons(); panel();
   try { lock = await navigator.wakeLock?.request('screen'); } catch (e) {}
 }
-function stop() {
+function stop(ended = false) {
   const wasRec = rec, wasListening = listening, end = wasRec && wasRec.t0 !== null ? position() : 0;
   releaseAll(); band.stop(); playing = false; queue = []; beatNow = -1; marks = []; rec = listening = null; lit.forEach(clearTimeout); lit.clear(); keyEls.forEach(k => k.classList.remove('down', 'p-target', 'p-scale', 'p-blue', 'p-outside'));
   if (wasRec) keepTake(wasRec, end); else if (wasListening) { apply(wasListening.before); say(`That was ${wasListening.name}.`); } else say('Stopped. Tap any chord to look at it and try notes.');
+  if (ended === true) at = 0;
   render(); buttons(); try { lock?.release(); } catch (e) {}
 }
 const toggle = () => playing ? stop() : start();
@@ -164,12 +196,12 @@ function buttons() {
   $('play').textContent = playing ? 'Stop' : 'Play'; $('play').setAttribute('aria-pressed', playing);
   $('rec').setAttribute('aria-pressed', !!rec); if (!rec) $('rec').lastChild.textContent = 'Record';
   // Tempo, key and progression stay put while recording or listening, so the notes and band line up.
-  for (const id of ['prog', 'key', 'bpm', 'slower', 'faster', 'tap', 'swing', 'mSolo', 'mChords']) $(id).disabled = !!(rec || listening);
-  document.querySelectorAll('[data-part]').forEach(b => b.disabled = !!rec); drawTakes();
+  for (const id of ['prog', 'key', 'bpm', 'slower', 'faster', 'tap', 'swing', 'mSolo', 'mChords', 'view', 'tuneStyle', 'mood', 'newSong', 'repeat']) $(id).disabled = !!(rec || listening);
+  document.querySelectorAll('[data-part]').forEach(b => b.disabled = !!rec); [...$('map').children].forEach(b => b.disabled = !!(rec || listening)); drawTakes();
 }
 
 // Recording. A take keeps the notes, timed in beats, plus the band settings, so it is tiny and needs no microphone.
-const TAKES = 'chord-loops-takes', SETTINGS = ['prog', 'key', 'bpm', 'swing', 'mode', 'parts', 'octaves', 'low'], lit = new Map();
+const TAKES = 'chord-loops-takes', SETTINGS = ['prog', 'key', 'bpm', 'swing', 'mode', 'parts', 'octaves', 'low', 'view', 'tune', 'repeat'], lit = new Map();
 let takes = [], rec = null, listening = null, kept = true;
 try { takes = JSON.parse(localStorage.getItem(TAKES)) || []; } catch (e) {}
 const saveTakes = () => { try { localStorage.setItem(TAKES, JSON.stringify(takes)); kept = true; } catch (e) { kept = false; } };
@@ -177,24 +209,25 @@ const settings = () => JSON.parse(JSON.stringify(Object.fromEntries(SETTINGS.map
 const clock = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 const round = v => Math.round(v * 1000) / 1000, position = () => round((now() - rec.t0) * rec.set.bpm / 60);
 function endNote(m) { const n = rec?.open.get(m); if (n) { n[2] = round(Math.max(0.05, position() - n[1])); rec.open.delete(m); } }
-function apply(s) { releaseAll(); Object.assign(state, s); song = Theory.build(state.prog, state.key); at = 0; marks = []; keyMenu(); drawChart(); drawKeys(); render(); sync(); }
+function apply(s) { releaseAll(); Object.assign(state, { view: 'loops', repeat: false }, s); song = compose(); at = 0; marks = []; keyMenu(); drawMap(); drawChart(); drawKeys(); render(); sync(); }
 async function record() {
   if (rec) return stop();
   if (playing) stop();
-  at = 0; rec = { t0: null, notes: [], open: new Map(), set: settings() }; await start(0);
+  at = song.sections && state.repeat ? part().from : 0; const set = settings(); if (!song.sections) delete set.tune;
+  rec = { t0: null, notes: [], open: new Map(), set, from: at }; await start(at);
 }
 function keepTake(r, end) {
   const notes = r.notes.filter(n => n[1] >= -4);
   if (!notes.length) return say('Nothing was played, so there is no recording to keep.');
   const n = takes.reduce((m, t) => Math.max(m, t.n), 0) + 1, beats = Math.ceil(Math.max(end, ...notes.map(x => x[1] + x[2])) - 0.05);
-  takes.unshift({ n, name: `Recording ${n}`, at: Date.now(), song: `${song.prog.name}, ${song.keyName}`, beats: Math.max(1, beats), notes, set: r.set });
+  takes.unshift({ n, name: `Recording ${n}`, at: Date.now(), song: `${song.prog.name}${song.sections ? ` (${song.prog.group} song)` : ''}, ${song.keyName}`, beats: Math.max(1, beats), notes, set: r.set, from: r.from });
   saveTakes(); if ($('takes').hidden) panel('takesBtn', 'takes');
   say([`Recording ${n} saved.`, 'target'], kept ? ' Tap Listen to hear it.' : ' It will be lost when you close the app, because this app cannot save here.');
 }
 async function listen(t) {
   if (playing) stop();
   const before = settings(); apply(t.set); listening = { ...t, before }; say(`Listening to ${t.name}`);
-  await start(0, t.notes.some(n => n[1] < -0.1)); // count in only if there were pick-up notes
+  await start(t.from || 0, t.notes.some(n => n[1] < -0.1)); // count in only if there were pick-up notes
 }
 function followTake(b) {
   if (rec && rec.t0 === null) rec.t0 = b.time - b.count * b.len;
@@ -226,17 +259,30 @@ document.addEventListener('visibilitychange', async () => { if (document.hidden)
 function sync() {
   $('prog').value = state.prog; $('key').value = state.key; $('bpm').value = state.bpm; $('bpmOut').textContent = state.bpm; $('swing').value = state.swing;
   $('swingOut').textContent = state.swing === 0 ? 'Straight' : state.swing === 100 ? 'Full' : state.swing + '%';
+  $('tuneStyle').value = state.tuneStyle; $('mood').value = state.mood; $('repeat').setAttribute('aria-pressed', state.repeat);
   $('mSolo').setAttribute('aria-pressed', state.mode === 'solo'); $('mChords').setAttribute('aria-pressed', state.mode === 'chords');
   document.querySelectorAll('[data-part]').forEach(b => b.setAttribute('aria-pressed', state.parts[b.dataset.part]));
   $('level').value = state.level * 100; $('show').value = state.show;
   band.mix(); save();
 }
 function setSong(reset) {
-  song = Theory.build(state.prog, state.key);
-  if (reset) { state.bpm = song.prog.bpm; state.swing = song.prog.swing; at = 0; marks = []; keyMenu(); if (playing) { queue = []; tally = fresh(); started = false; band.start(0); } }
-  drawChart(); render(playing ? beatNow : -1); sync();
+  song = compose();
+  if (reset) { state.bpm = song.prog.bpm; state.swing = song.prog.swing; at = 0; marks = []; keyMenu(); if (playing) { queue = []; tally = fresh(); started = false; coming = 0; band.start(0); } }
+  drawMap(); drawChart(); render(playing ? beatNow : -1); sync();
 }
 $('prog').onchange = e => { state.prog = e.target.value; setSong(true); };
+// Songs
+$('tuneStyle').append(new Option('Surprise me', 'Any'), ...Songs.STYLES.map(s => new Option(s, s))); $('mood').append(new Option('Any mood', 'Any'), ...Songs.MOODS.map(s => new Option(s, s)));
+function newSong() { state.tune = Songs.make(state.tuneStyle, state.mood); state.repeat = false; setSong(true); say('New song: ', [state.tune.title, 'target'], `, ${state.tune.style.toLowerCase()}, ${state.tune.mood.toLowerCase()}.`); }
+$('newSong').onclick = newSong; $('tuneStyle').onchange = e => { state.tuneStyle = e.target.value; newSong(); }; $('mood').onchange = e => { state.mood = e.target.value; newSong(); };
+$('repeat').onclick = () => { state.repeat = !state.repeat; markChart(beatNow); drawn = ''; drawStaff(); sync(); };
+$('view').onclick = () => {
+  if (playing) stop();
+  const from = state.view, to = from === 'songs' ? 'loops' : 'songs', tempos = { ...state.tempos, [from]: { bpm: state.bpm, swing: state.swing } }; // each view keeps its own tempo
+  state.view = to; state.tempos = tempos;
+  if (state.view === 'songs' && !state.tune) return newSong();
+  setSong(true); Object.assign(state, tempos[to]); sync(); say(inSong() ? `${state.tune.title}. Press Play for the whole song, or tap a part to start there.` : 'Press Play, or tap a chord to look at it and try notes.');
+};
 $('key').onchange = e => { state.key = +e.target.value; setSong(false); };
 const tempo = v => { state.bpm = Math.max(40, Math.min(180, Math.round(v))); sync(); };
 $('bpm').oninput = e => tempo(+e.target.value); $('slower').onclick = () => tempo(state.bpm - 2); $('faster').onclick = () => tempo(state.bpm + 2);
@@ -250,7 +296,7 @@ const panel = (btn, id) => { const open = !!id && $(id).hidden; for (const [b, p
 $('more').onclick = () => panel('more', 'panel'); $('takesBtn').onclick = () => { drawTakes(); panel('takesBtn', 'takes'); };
 $('size').onclick = () => { state.octaves = state.octaves === 2 ? 3 : 2; state.low = Math.min(state.low, 96 - state.octaves * 12); if (state.octaves === 3 && state.low === 60) state.low = 48; drawKeys(); save(); };
 const shift = d => { state.low = Math.max(36, Math.min(96 - state.octaves * 12, state.low + d)); drawKeys(); save(); };
-$('down').onclick = () => shift(-12); $('up').onclick = () => shift(12); $('play').onclick = toggle;
+$('down').onclick = () => shift(-12); $('up').onclick = () => shift(12); $('play').onclick = () => toggle();
 
 // Keeping the sound prompt. If it starts running late, or the iPad has been asleep, swap in a fresh audio connection
 // at the end of the next touch (iPads only allow sound to start then), when no key is held.
@@ -261,7 +307,7 @@ for (const t of ['touchend', 'click']) addEventListener(t, () => {
 }, true);
 
 // Offline
-const VERSION = 7, standalone = navigator.standalone || matchMedia('(display-mode: standalone)').matches;
+const VERSION = 8, standalone = navigator.standalone || matchMedia('(display-mode: standalone)').matches;
 const line = text => { $('status').textContent = `${text}${text ? ' ' : ''}Version ${VERSION}.`; };
 async function offline() {
   $('version').textContent = `Version ${VERSION}`; line('');
@@ -281,7 +327,7 @@ async function offline() {
   } catch (e) { line(standalone ? 'Not saved for offline use yet. Open it again while connected.' : ''); }
 }
 
-keyMenu(); drawChart(); drawKeys(); render(); sync(); drawTakes();
+if (state.view === 'songs' && !state.tune) state.view = 'loops'; song = compose(); keyMenu(); drawMap(); drawChart(); drawKeys(); render(); sync(); drawTakes();
 say('Press Play, or tap a chord to look at it and try notes.');
 frame(); band.prepare(); offline();
 }

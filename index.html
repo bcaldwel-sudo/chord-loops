@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Chord loops</title>
-<meta name="claude:search" content="A piano practice app for learning chord progressions and improvising over them. Pick a progression such as 12-bar blues, set the key, tempo and swing, and play along on an on-screen piano with drums, bass and piano backing. Record what you play and listen back. Styled as a polished black grand piano with brass details, sheet music pages and a large ivory keyboard. Also called a jam trainer, backing track player or improvisation practice tool.">
+<meta name="claude:search" content="A piano practice app for learning chord progressions and improvising over them. Pick a progression such as 12-bar blues, set the key, tempo and swing, and play along on an on-screen piano with drums, bass and piano backing. Or have it make a whole song with verses, choruses, a bridge and a solo. Record what you play and listen back. Styled as a polished black grand piano with brass details, sheet music pages and a large ivory keyboard. Also called a jam trainer, backing track player or improvisation practice tool.">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#0d0c0b">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -19,15 +19,19 @@
 <header>
   <button id="play" class="play" aria-pressed="false">Play</button>
   <button id="rec" class="rec" aria-pressed="false"><i></i><span>Record</span></button>
-  <label class="grow">Progression<select id="prog"></select></label>
-  <label>Key<select id="key"></select></label>
+  <button id="view"></button>
+  <label class="grow loops">Progression<select id="prog"></select></label>
+  <label class="songs">Style<select id="tuneStyle"></select></label>
+  <label class="songs">Mood<select id="mood"></select></label>
+  <label class="key">Key<select id="key"></select></label>
   <div class="field"><label for="bpm">Tempo <output id="bpmOut"></output></label>
     <div class="row"><button id="slower" aria-label="Slower">−</button><input id="bpm" type="range" min="40" max="180"><button id="faster" aria-label="Faster">+</button><button id="tap">Tap</button></div></div>
-  <div class="field"><label for="swing">Swing <output id="swingOut"></output></label><div class="row"><input id="swing" type="range" min="0" max="100" step="5"></div></div>
+  <div class="field loops"><label for="swing">Swing <output id="swingOut"></output></label><div class="row"><input id="swing" type="range" min="0" max="100" step="5"></div></div>
 </header>
 
+<nav class="songs" aria-label="Song map"><button id="newSong">New song</button><div id="map"></div></nav>
 <main>
-  <section class="page"><div class="head"><h1 id="style"></h1><p id="songName"></p></div><div id="chart" role="group" aria-label="Chord chart"></div></section>
+  <section class="page"><div class="head"><h1 id="style"></h1><p id="songName"></p><button id="repeat" class="songs">Repeat this part</button></div><div id="chart" role="group" aria-label="Chord chart"></div></section>
   <section class="page now">
     <svg id="staff" viewBox="0 0 330 118" role="img"></svg>
     <div class="scale"><h2 id="scaleName"></h2><p id="scaleText"></p></div>
@@ -59,6 +63,7 @@
 <div id="keys" aria-label="Piano keyboard"></div>
 <footer id="status"></footer>
 <script src="theory.js"></script>
+<script src="songs.js"></script>
 <script src="sound.js"></script>
 <script src="app.js"></script>
 </body>

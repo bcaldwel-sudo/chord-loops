@@ -30,6 +30,8 @@
     if (kind === 'hat') hiss('highpass', 7500, 0.22, 0.05);
     if (kind === 'ride') { hiss('highpass', 6500, 0.13, 0.32); tone('square', 5230, 0, 0, 0.012, 0.16); tone('square', 3710, 0, 0, 0.012, 0.12); }
     if (kind === 'clave') tone('sine', 2450, 0, 0, 0.35, 0.06);
+    if (kind === 'crash') { hiss('highpass', 4200, 0.3, 1.5, 0.5); hiss('bandpass', 8000, 0.14, 0.5); }
+    if (kind === 'tom') { tone('sine', 165, 96, 0.12, 0.7, 0.3); hiss('lowpass', 1200, 0.12, 0.03); }
     if (kind === 'click') tone('sine', 1400, 0, 0, 0.5, 0.06);
   }
   function bass(o, midi) {
@@ -40,7 +42,9 @@
     lp.connect(g).connect(o.destination);
   }
   const AC = root.AudioContext || root.webkitAudioContext, OAC = root.OfflineAudioContext || root.webkitOfflineAudioContext;
-  const DRUM_SECS = { kick: 0.32, snare: 0.22, hat: 0.09, ride: 0.36, clave: 0.09, click: 0.09 };
+  const DRUM_SECS = { kick: 0.32, snare: 0.22, hat: 0.09, ride: 0.36, clave: 0.09, click: 0.09, crash: 1.6, tom: 0.34 };
+  // Drum fills for the second half of a bar that leads into a new part of a song.
+  const FILLS = [{ snare: '........x.o.X.X.', tom: '............o...' }, { snare: '........X.......', tom: '..........x.X.X.' }, { snare: '........o.x.....', tom: '............X.X.' }];
 
   // Every sound is made once, up front. While playing, a note is only a recording and a volume control,
   // both thrown away when they finish, so an older iPad never has much to do and nothing piles up.
@@ -135,7 +139,7 @@
       return () => { up = true; stop?.(ctx.currentTime); };
     }
     hit(kind, t, vel, dest = this.bus.drums) { const b = this.drumSounds[kind]; if (b) this.play(b, t, vel, dest, kind === 'click' && vel > 0.9 ? 1.25 : 0.985 + Math.random() * 0.03); }
-    bassNote(midi, t, dur) { const m = this.nearest(this.bassSounds, midi); if (m !== null) this.play(this.bassSounds.get(m), t, 1, this.bus.bass, 2 ** ((midi - m) / 12))(t + dur * 0.9, 0.03); }
+    bassNote(midi, t, dur, vol = 1) { const m = this.nearest(this.bassSounds, midi); if (m !== null) this.play(this.bassSounds.get(m), t, vol, this.bus.bass, 2 ** ((midi - m) / 12))(t + dur * 0.9, 0.03); }
 
     mix(ramp = 0.03) {
       if (!this.bus) return;
@@ -170,23 +174,33 @@
         if (this.beat < 0) this.hit('click', this.next, this.beat === -4 ? 1 : 0.6, this.bus.click);
         else this.schedule(s, this.next, len);
         this.next += len;
-        if (++this.beat > 3) { this.beat = 0; this.bar = (this.bar + 1) % s.song.bars.length; }
+        if (++this.beat > 3) {
+          this.beat = 0; const next = s.nextBar(this.bar); if (next >= 0) { this.bar = next; continue; }
+          this.onBeat({ time: this.next, end: true }); clearInterval(this.timer); return; // the end of a song: let the last chord ring
+        }
       }
     }
     schedule(s, t, len) {
-      const feel = FEELS[s.song.prog.feel], chord = s.song.bars[this.bar], after = s.song.bars[(this.bar + 1) % s.song.bars.length], from = this.beat * 4;
+      const feel = FEELS[s.song.prog.feel], chord = s.song.bars[this.bar], nextBar = s.nextBar(this.bar), after = s.song.bars[nextBar < 0 ? this.bar : nextBar], from = this.beat * 4;
       const split = 0.5 + s.swing / 600, bend = v => v < 0.5 ? v * 2 * split : split + (v - 0.5) * 2 * (1 - split);
       const at = step => { const v = (step - from) / 4; return t + len * (feel.level === 16 ? (Math.floor(v * 2) + bend(v * 2 % 1)) / 2 : bend(v)); };
       const here = step => step >= from && step < from + 4;
+      // In a song, each bar says how the band should play it. A loop has no such notes and plays the same way throughout.
+      const how = chord.band, loud = how ? how.hit : 1, fill = how?.fill && this.beat > 1;
       for (const kind of ['kick', 'snare', 'hat', 'ride', 'clave']) {
+        if (how && (!how.drums.includes(kind) || (fill && kind !== 'kick'))) continue;
         const pat = Array.isArray(feel[kind]) ? feel[kind][this.bar % 2] : feel[kind];
-        if (pat) for (const [step, v] of steps(pat)) if (here(step)) this.hit(kind, at(step), v);
+        if (pat) for (const [step, v] of steps(pat)) if (here(step)) this.hit(kind, at(step), v * loud);
       }
+      if (fill) for (const [kind, pat] of Object.entries(FILLS[this.bar % FILLS.length])) for (const [step, v] of steps(pat)) if (here(step)) this.hit(kind, at(step), v * Math.max(0.6, loud) * 0.9);
+      if (how?.crash && this.beat === 0) { this.hit('crash', t, 0.6 * loud); if (how.hold) this.hit('kick', t, 0.9); }
       const low = p => 33 + mod(p - 33, 12), R = low(chord.pcs[0]), iv = i => mod(chord.pcs[i] - chord.pcs[0], 12), N = low(after.pcs[0]);
       const third = iv(1), pitch = { R, 3: R + third, 5: R + iv(2), 6: R + (third === 3 ? 10 : 9), 7: R + (chord.pcs[3] === undefined ? 12 : iv(3)), 8: R + 12, A: N + (N === R ? 7 : N > R ? -1 : 1), N };
-      for (const [step, n, l] of feel.bass) if (here(step)) this.bassNote(pitch[n], at(step), len * l / 4);
+      for (const [step, n, l] of how?.hold ? [[0, 'R', 16]] : feel.bass) if (here(step) && (!how || how.bass)) this.bassNote(pitch[n], at(step), len * l / 4, how ? how.bass : 1);
       if (this.beat === 0 || !this.voice) this.voice = Theory.voicing(chord, this.voice);
-      for (const [step, l] of feel.comp) if (here(step)) this.voice.forEach((m, i) => this.piano(m, at(step) + i * 0.004, 0.5, len * l / 4, this.bus.comp));
+      const comp = !how || how.comp === 'usual' || how.comp === 'full' ? feel.comp : how.comp === 'long' ? [[0, 15]] : [feel.comp[0]];
+      const voice = how?.comp === 'full' ? [...this.voice, this.voice[0] + 12] : this.voice;
+      for (const [step, l] of comp) if (here(step)) voice.forEach((m, i) => this.piano(m, at(step) + i * 0.004, how ? how.touch : 0.5, len * l / 4, this.bus.comp));
     }
   }
   root.Band = Band;
