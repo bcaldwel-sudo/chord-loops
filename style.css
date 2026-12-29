@@ -59,7 +59,8 @@ h1{font:400 clamp(34px,4vw,46px)/1.15 Script,"Snell Roundhand",cursive;padding-r
 #panel{display:flex;flex-wrap:wrap;gap:6px 20px;align-items:end}
 #panel .row{flex:1 1 100%}#panel p{font-size:15px;color:var(--soft);max-width:80ch}
 #takes>div{display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center;padding:7px 0;border-top:1px solid #3a3020}#takes>div:first-child{border:0}
-#takes p{flex:1 1 220px}#takes small{display:block;font-size:14px;color:var(--soft)}
+#takes p{flex:1 1 200px}#takes form{flex:1 1 200px;display:flex;gap:8px}#takes input{flex:1;min-height:44px;padding:0 12px;font:600 17px Text,Georgia,serif;color:var(--ink);background:var(--paper);border:1px solid var(--gold);border-radius:8px;-webkit-user-select:text;user-select:text}
+#report{flex:1 1 100%;font-size:15px;line-height:1.45;border-top:1px solid #3a3020;padding-top:8px}#report b{color:var(--gold)}#report div{margin:2px 0}#takes small{display:block;font-size:14px;color:var(--soft)}
 /* The fallboard: glossy lacquer with the name in brass, as on a grand piano. */
 .legend{display:grid;grid-template-columns:auto 1fr auto 1fr auto;gap:8px 14px;align-items:center;padding-block:8px;background:linear-gradient(#0b0a09,#2e2a26 12%,#141210 52%,#0a0908 56%,#1d1a17);border-top:1px solid var(--gold)}
 .maker{font:400 clamp(38px,4.6vw,54px)/1.1 Script,"Snell Roundhand",cursive;padding:.14em .35em .1em;margin:-.14em 0 -.1em;background:var(--brass);-webkit-background-clip:text;background-clip:text;color:transparent;white-space:nowrap}

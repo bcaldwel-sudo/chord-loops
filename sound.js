@@ -98,8 +98,8 @@
       const lagging = (audio - was.audio) / ((wall - was.wall) / 1000) < 0.93, t = c.getOutputTimestamp?.();
       const late = t && t.performanceTime > 0 ? audio - (t.contextTime + (wall - t.performanceTime) / 1000) : 0;
       this.slow = lagging || late > 0.12 ? this.slow + 1 : 0;
-      // At most twice a minute, in case the delay is outside the app.
-      if (this.slow >= 2 && !(wall - this.renewedAt < 30000)) this.stale = true;
+      // In case the delay is outside the app, wait longer each time before trying again: 30 seconds, then 1 minute, then 2...
+      if (this.slow >= 2 && !this.stale && !(wall - this.renewedAt < (this.pause || 30000))) { this.stale = true; this.pause = Math.min((this.pause || 30000) * 2, 960000); }
     }
 
     // A struck-string tone: stacked partials, each fading at its own rate.

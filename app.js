@@ -16,7 +16,7 @@ let coming = 0; const parts = () => state.mode === 'chords' && soloing(coming) ?
 let song, at = 0, playing = false, marks = [], tally, last, queue = [], lock = null;
 const held = new Map(); // midi -> how to stop it
 const fresh = () => ({ target: 0, scale: 0, blue: 0, outside: 0 });
-const band = new Band(() => ({ ...state, parts: parts(), song, nextBar }), b => { queue.push(b); if (b.end) return; if (b.beat === 0 && song.sections) { coming = b.bar; band.mix(0.005); } followTake(b); }, shift => { queue.forEach(q => q.time += shift); if (rec && rec.t0 !== null) rec.t0 += shift; });
+const band = new Band(() => ({ ...state, parts: parts(), song, nextBar }), b => { queue.push(b); if (b.end) return; if (b.beat === 0 && song.sections) { coming = b.bar; band.mix(0.005); } followTake(b); }, shift => { queue.forEach(q => q.time += shift); if (rec && rec.t0 !== null) rec.t0 += shift; renewals++; });
 const chord = () => song.bars[at], next = () => song.bars[Math.max(0, nextBar(at))];
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text) e.textContent = text; return e; };
 const say = (...bits) => $('feedback').replaceChildren(...bits.map(b => typeof b === 'string' ? b : el('span', b[1], b[0])));
@@ -150,7 +150,7 @@ for (const t of ['pointerup', 'pointercancel']) addEventListener(t, e => { const
 let fingers = 0;
 for (const t of ['touchstart', 'touchend', 'touchcancel']) addEventListener(t, e => { fingers = e.touches?.length || 0; if (!fingers && touches.size) setTimeout(() => { if (!fingers) { touches.forEach(noteOff); touches.clear(); } }, 50); }, true);
 for (const t of ['touchstart', 'touchmove']) $('keys').addEventListener(t, e => e.preventDefault(), { passive: false });
-addEventListener('contextmenu', e => e.preventDefault());
+addEventListener('contextmenu', e => { if (!inField(e)) e.preventDefault(); });
 const QWERTY = 'awsedftgyhujkolp;', inField = e => /SELECT|INPUT/.test(e.target.tagName);
 addEventListener('keydown', e => { if (e.repeat || e.metaKey || e.ctrlKey || inField(e)) return; if (e.code === 'Space' && e.target === document.body) { e.preventDefault(); toggle(); } const i = QWERTY.indexOf(e.key); if (i >= 0) noteOn(state.low + i); });
 addEventListener('keyup', e => { const i = QWERTY.indexOf(e.key); if (i >= 0) noteOff(state.low + i); });
@@ -228,7 +228,7 @@ function keepTake(r, end) {
   const n = takes.reduce((m, t) => Math.max(m, t.n), 0) + 1, beats = Math.ceil(Math.max(end, ...notes.map(x => x[1] + x[2])) - 0.05);
   takes.unshift({ n, name: `Recording ${n}`, at: Date.now(), song: `${song.prog.name}${song.sections ? ` (${song.prog.group} song)` : ''}, ${song.keyName}`, beats: Math.max(1, beats), notes, set: r.set, from: r.from });
   saveTakes(); if ($('takes').hidden) panel('takesBtn', 'takes');
-  say([`Recording ${n} saved.`, 'target'], kept ? ' Tap Listen to hear it.' : ' It will be lost when you close the app, because this app cannot save here.');
+  say([`Recording ${n} saved.`, 'target'], kept ? ' Tap Listen to hear it, or Rename to give it a name.' : ' It will be lost when you close the app, because this app cannot save here.');
 }
 async function listen(t) {
   if (playing) stop();
@@ -254,8 +254,21 @@ function drawTakes() {
     go.setAttribute('aria-pressed', listening?.n === t.n); go.disabled = del.disabled = !!rec; if (listening?.n === t.n) del.disabled = true;
     go.onclick = () => listening?.n === t.n ? stop() : listen(t);
     del.onclick = () => { if (del.textContent === 'Delete') { del.textContent = 'Delete for good?'; setTimeout(() => { del.textContent = 'Delete'; }, 4000); return; } takes = takes.filter(x => x !== t); saveTakes(); drawTakes(); };
-    row.append(p, go, del); return row;
+    const ren = el('button', '', 'Rename'); ren.dataset.typing = ''; ren.disabled = !!rec; ren.onclick = () => rename(t, row, p, ren);
+    row.append(p, go, ren, del); return row;
   }));
+}
+// Type a new name in place. Enter, Save or tapping elsewhere keeps it; an empty name leaves the old one.
+function rename(t, row, p, button) {
+  const form = el('form'), box = el('input'), ok = el('button', '', 'Save'); let open = true;
+  box.value = t.name; box.maxLength = 40; box.enterKeyHint = 'done'; box.autocomplete = 'off'; box.setAttribute('aria-label', `New name for ${t.name}`); ok.type = 'submit';
+  const close = keep => {
+    if (!open) return; open = false; const name = box.value.trim().replace(/\s+/g, ' ');
+    if (keep && name && name !== t.name) { t.name = name; saveTakes(); say('Renamed to ', [name, 'target'], kept ? '.' : ', but this app cannot save here, so it will be lost when you close it.'); }
+    drawTakes(); scrollTo(0, 0); // the iPad's keyboard can leave the page pushed up
+  };
+  form.onsubmit = e => { e.preventDefault(); close(true); }; box.onblur = () => setTimeout(() => close(true), 0); box.onkeydown = e => { if (e.key === 'Escape') close(false); };
+  form.append(box, ok); p.replaceWith(form); button.remove(); box.focus(); box.select();
 }
 $('rec').onclick = record;
 
@@ -326,18 +339,44 @@ addEventListener('touchstart', e => {
       if (ev.type === 'touchcancel' || !near(p)) return;
       const now = document.elementFromPoint(p.clientX, p.clientY)?.closest('button, select'); if (!now || now.disabled) return;
       if (now.tagName === 'SELECT') { const at = performance.now(); setTimeout(() => { if (now.clickedAt > at) return; try { now.showPicker(); } catch (err) { now.focus(); } }, 350); return; }
+      if ('typing' in now.dataset) ev.preventDefault(); // or the rest of the tap would close the keyboard again
       tapped = { x: p.clientX, y: p.clientY, at: performance.now() }; now.click();
     };
     target.addEventListener('touchend', done); target.addEventListener('touchcancel', done); // on the target itself: it may be redrawn before the finger lifts
   }
 }, { capture: true, passive: true });
+addEventListener('mousedown', e => { if (e.isTrusted && tapped && performance.now() - tapped.at < 700 && Math.hypot(e.clientX - tapped.x, e.clientY - tapped.y) < 25) e.preventDefault(); }, true); // keeps the keyboard open
 addEventListener('click', e => {
   if (!e.isTrusted) return; const s = e.target.closest?.('select'); if (s) s.clickedAt = performance.now();
   if (tapped && performance.now() - tapped.at < 700 && Math.hypot(e.clientX - tapped.x, e.clientY - tapped.y) < 25) { tapped = null; e.stopImmediatePropagation(); e.preventDefault(); } // the same tap, arriving again
 }, true);
 
+// Freeze report. The app keeps the last two minutes of what reached it, on this device only: when fingers touched, how many,
+// touches the iPad took back, and any pause in the app itself. That shows whether a freeze is in the app or before it.
+const seen = []; let beatAt = performance.now(), renewals = 0;
+const note = (what, n = 0) => { const t = performance.now(); seen.push({ t, what, n }); while (seen.length && t - seen[0].t > 120000) seen.shift(); };
+note('open');
+setInterval(() => { const t = performance.now(), gap = t - beatAt; beatAt = t; if (gap > 700 && !document.hidden) note('pause', gap - 250); }, 250);
+for (const t of ['touchstart', 'touchend', 'touchcancel']) addEventListener(t, e => note(t, e.touches?.length || 0), { capture: true, passive: true });
+document.addEventListener('visibilitychange', () => { beatAt = performance.now(); note(document.hidden ? 'hidden' : 'open'); });
+function freezeReport() {
+  const t = performance.now(), secs = ms => (ms / 1000).toFixed(1), from = seen.filter(s => s.what === 'open').pop()?.t ?? 0, log = seen.filter(s => s.t >= from), of = w => log.filter(s => s.what === w);
+  // The longest time with no touch at all, leaving out the touches that opened Settings.
+  const marks = log.filter(s => s.what.startsWith('touch') || s.what === 'open'); let quiet = 0, end = 0, down = 0;
+  for (let i = 1; i < marks.length; i++) if (marks[i].t - marks[i - 1].t > quiet) { quiet = marks[i].t - marks[i - 1].t; end = marks[i].t; down = marks[i - 1].n; }
+  const pause = Math.max(0, ...of('pause').map(s => s.n)), most = Math.max(0, ...of('touchstart').map(s => s.n));
+  const verdict = pause > 1500 ? 'The app itself paused.' : quiet > 3500 ? 'The app was running, but the iPad sent it no touches for a while.' : 'Touches kept reaching the app the whole time.';
+  return [`Version ${VERSION}, ${new Date().toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}, last ${Math.round((t - from) / 1000)} seconds`, verdict,
+    `Longest time with no touches: ${secs(quiet)} s, ending ${secs(t - end)} s ago, with ${down} finger${down === 1 ? '' : 's'} still down`,
+    `Longest pause in the app: ${secs(pause)} s`, `Touches: ${of('touchstart').length}, taken back by the iPad: ${of('touchcancel').length}, most fingers at once: ${most}`,
+    `Sound: ${band.ctx?.state || 'off'}, restarted ${renewals} time${renewals === 1 ? '' : 's'}, ${playing ? 'playing' : 'stopped'}, ${state.view}`];
+}
+function showReport(lines) { $('report').hidden = !lines; if (lines) $('report').replaceChildren(...lines.map((l, i) => el(i === 1 ? 'b' : 'div', '', l))); }
+const REPORT = 'chord-loops-report'; try { showReport(JSON.parse(localStorage.getItem(REPORT))); } catch (e) {}
+$('froze').onclick = () => { const r = freezeReport(); showReport(r); try { localStorage.setItem(REPORT, JSON.stringify(r)); } catch (e) {} $('report').scrollIntoView({ block: 'nearest' }); };
+
 // Offline
-const VERSION = 12, standalone = navigator.standalone || matchMedia('(display-mode: standalone)').matches;
+const VERSION = 13, standalone = navigator.standalone || matchMedia('(display-mode: standalone)').matches;
 const line = text => { $('status').textContent = `${text}${text ? ' ' : ''}Version ${VERSION}.`; };
 async function offline() {
   $('version').textContent = `Version ${VERSION}`; line('');

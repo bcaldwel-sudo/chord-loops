@@ -1,5 +1,5 @@
 // Saves the whole app on the device. Change N here and VERSION in app.js together whenever any file changes.
-const N = 12, VERSION = `chord-loops-${N}`;
+const N = 13, VERSION = `chord-loops-${N}`;
 const FILES = ['./', 'index.html', 'style.css', 'theory.js', 'songs.js', 'sound.js', 'app.js', 'script.woff2', 'text.woff2', 'manifest.webmanifest', 'icon-180.png', 'icon-512.png'];
 self.addEventListener('install', e => e.waitUntil((async () => {
   // The added number gets past stale copies on the way here. If app.js is still old, stop and keep the saved version.
