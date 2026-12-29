@@ -12,4 +12,4 @@ Fonts (Great Vibes and Lora) and the music symbols (Noto Music) are under the SI
 
 ## Progressions
 
-There are 34, grouped by style: blues, jazz, pop, rock, gospel, funk and Latin. Each one works in all 12 keys and is defined in `theory.js`.
+There are 70, grouped by style: blues, jazz, pop, rock, gospel, funk, Latin and bossa nova. Each one works in all 12 keys and is defined in `theory.js`.

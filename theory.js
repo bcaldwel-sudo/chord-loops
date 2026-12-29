@@ -17,14 +17,15 @@
   }
   const simpleRoot = n => ['C♭', 'F♭', 'E♯', 'B♯'].includes(name(n)) ? PLAIN[pc(n)] : n;
 
-  const DEGREES = { I: [0, 0], bII: [1, 1], II: [1, 2], bIII: [2, 3], III: [2, 4], IV: [3, 5], V: [4, 7], bVI: [5, 8], VI: [5, 9], bVII: [6, 10] };
+  const DEGREES = { I: [0, 0], '#I': [0, 1], bII: [1, 1], II: [1, 2], bIII: [2, 3], III: [2, 4], IV: [3, 5], '#IV': [3, 6], V: [4, 7], bVI: [5, 8], VI: [5, 9], bVII: [6, 10], VII: [6, 11] };
   const CHORDS = {
     maj: { sym: '', iv: [[0, 0], [2, 4], [4, 7]], target: [0, 1] },
     min: { sym: 'm', iv: [[0, 0], [2, 3], [4, 7]], target: [0, 1] },
     7: { sym: '7', iv: [[0, 0], [2, 4], [4, 7], [6, 10]], target: [1, 3] },
     maj7: { sym: 'maj7', iv: [[0, 0], [2, 4], [4, 7], [6, 11]], target: [1, 3] },
     m7: { sym: 'm7', iv: [[0, 0], [2, 3], [4, 7], [6, 10]], target: [1, 3] },
-    m7b5: { sym: 'm7♭5', iv: [[0, 0], [2, 3], [4, 6], [6, 10]], target: [1, 3] }
+    m7b5: { sym: 'm7♭5', iv: [[0, 0], [2, 3], [4, 6], [6, 10]], target: [1, 3] },
+    dim7: { sym: 'dim7', iv: [[0, 0], [2, 3], [4, 6], [6, 9]], target: [1, 3] }
   };
   const scale = (label, semis) => ({ label, iv: semis.map((s, i) => [i, s]) });
   const SCALES = {
@@ -41,13 +42,14 @@
   };
   const BLUE = [[2, 3], [4, 6], [6, 10]];
 
-  // c(degree, chord type, scale, where the scale starts: 'chord', 'key' or 'fourth' above the chord, add blue notes)
+  // c(degree, chord type, scale, where the scale starts: 'chord', 'key', or a 'fourth' or 'half' step above the chord, add blue notes)
   const c = (deg, q, sc, from = 'chord', blue = false) => ({ deg, q, sc, from, blue });
   const x = (n, ch) => Array(n).fill(ch);
   const I7 = c('I', '7', 'mixolydian', 'chord', true), IV7 = c('IV', '7', 'mixolydian', 'chord', true), V7 = c('V', '7', 'mixolydian', 'chord', true);
   const i7 = c('I', 'm7', 'minor', 'chord', true), iv7 = c('IV', 'm7', 'dorian', 'chord', true), V7m = c('V', '7', 'harmonic', 'key');
   const ii = c('II', 'm7', 'dorian'), V = c('V', '7', 'mixolydian'), Imaj7 = c('I', 'maj7', 'major');
-  const VI7 = c('VI', '7', 'harmonic', 'fourth');
+  const VI7 = c('VI', '7', 'harmonic', 'fourth'), III7 = c('III', '7', 'harmonic', 'fourth'), bII7 = c('bII', '7', 'lydianDom');
+  const iii = c('III', 'm7', 'phrygian'), vi = c('VI', 'm7', 'minor'), IVmaj7 = c('IV', 'maj7', 'lydian');
   const k = (deg, q, sc = 'major') => c(deg, q, sc, 'key');
 
   const PROGRESSIONS = [
@@ -84,8 +86,45 @@
     { id: 'funkOne', group: 'Funk', name: 'One-chord groove', feel: 'funk', bpm: 96, swing: 20, bars: x(4, I7) },
     { id: 'soul', group: 'Funk', name: 'Soul vamp (I–IV)', feel: 'funk', bpm: 80, swing: 20, bars: [Imaj7, c('IV', 'maj7', 'lydian')] },
     { id: 'soulMinor', group: 'Funk', name: 'Minor soul vamp (i–iv)', minor: true, feel: 'funk', bpm: 84, swing: 20, bars: [c('I', 'm7', 'minor'), c('IV', 'm7', 'dorian')] },
-    { id: 'bossa', group: 'Latin', name: 'Bossa nova', feel: 'latin', bpm: 112, swing: 0, bars: [Imaj7, Imaj7, c('II', '7', 'lydianDom'), c('II', '7', 'lydianDom'), ii, V, Imaj7, Imaj7] },
-    { id: 'latinMinor', group: 'Latin', name: 'Minor Latin (i–iv–V–i)', minor: true, feel: 'latin', bpm: 96, swing: 0, bars: [c('I', 'm7', 'minor'), c('IV', 'm7', 'dorian'), V7m, c('I', 'm7', 'minor')] }
+    { id: 'bossa', group: 'Bossa nova', name: 'Bossa nova', feel: 'latin', bpm: 112, swing: 0, bars: [Imaj7, Imaj7, c('II', '7', 'lydianDom'), c('II', '7', 'lydianDom'), ii, V, Imaj7, Imaj7] },
+    { id: 'latinMinor', group: 'Latin', name: 'Minor Latin (i–iv–V–i)', minor: true, feel: 'latin', bpm: 96, swing: 0, bars: [c('I', 'm7', 'minor'), c('IV', 'm7', 'dorian'), V7m, c('I', 'm7', 'minor')] },
+
+    { id: 'blues16', group: 'Blues', name: '16-bar blues', feel: 'shuffle', bpm: 92, swing: 100, bars: [...x(8, I7), IV7, IV7, I7, I7, V7, IV7, I7, V7] },
+    { id: 'blues8slow', group: 'Blues', name: 'Slow 8-bar blues', feel: 'shuffle', bpm: 66, swing: 100, bars: [I7, I7, IV7, IV7, I7, V7, I7, V7] },
+    { id: 'blues8minor', group: 'Blues', name: 'Minor 8-bar blues', minor: true, feel: 'shuffle', bpm: 72, swing: 100, bars: [i7, i7, iv7, iv7, i7, V7m, i7, V7m] },
+    { id: 'rhythm', group: 'Jazz', name: 'Rhythm changes', feel: 'swing', bpm: 112, swing: 90, bars: [Imaj7, VI7, ii, V, iii, VI7, ii, V] },
+    { id: 'backdoor', group: 'Jazz', name: 'Backdoor ending (IV–iv–♭VII7–I)', feel: 'swing', bpm: 88, swing: 90, bars: [IVmaj7, c('IV', 'm7', 'dorian'), c('bVII', '7', 'lydianDom'), Imaj7] },
+    { id: 'halfStep', group: 'Jazz', name: 'Half-step slide home (ii–♭II7–I)', feel: 'swing', bpm: 92, swing: 90, bars: [ii, bII7, Imaj7, Imaj7] },
+    { id: 'climb', group: 'Pop', name: 'Gentle climb (I–iii–IV–V)', feel: 'pop', bpm: 88, swing: 0, bars: [k('I', 'maj'), k('III', 'min'), k('IV', 'maj'), k('V', 'maj')] },
+    { id: 'fallRise', group: 'Pop', name: 'Falling and rising (vi–V–IV–V)', feel: 'pop', bpm: 94, swing: 0, bars: [k('VI', 'min'), k('V', 'maj'), k('IV', 'maj'), k('V', 'maj')] },
+    { id: 'openEnd', group: 'Pop', name: 'Open-ended chorus (IV–I–V–vi)', feel: 'pop', bpm: 96, swing: 0, bars: [k('IV', 'maj'), k('I', 'maj'), k('V', 'maj'), k('VI', 'min')] },
+    { id: 'wistful', group: 'Pop', name: 'Wistful ballad (I–iii–IV–iv)', feel: 'ballad', bpm: 70, swing: 0, bars: [k('I', 'maj'), k('III', 'min'), k('IV', 'maj'), c('IV', 'min', 'melodic')] },
+    { id: 'rockClassic', group: 'Rock', name: 'Classic rock (I–V–IV–I)', feel: 'rock', bpm: 108, swing: 0, bars: [k('I', 'maj'), k('V', 'maj'), k('IV', 'maj'), k('I', 'maj')] },
+    { id: 'rockRiff', group: 'Rock', name: 'Bluesy riff (I–♭III–IV–I)', feel: 'rock', bpm: 104, swing: 0, bars: [k('I', 'maj', 'mixolydian'), k('bIII', 'maj', 'minor'), k('IV', 'maj', 'mixolydian'), k('I', 'maj', 'mixolydian')] },
+    { id: 'rockFinish', group: 'Rock', name: 'Big finish (♭VI–♭VII–I)', feel: 'rock', bpm: 100, swing: 0, bars: [k('bVI', 'maj', 'minor'), k('bVII', 'maj', 'minor'), k('I', 'maj'), k('I', 'maj')] },
+    { id: 'rockRoad', group: 'Rock', name: 'Road song (I–V–♭VII–IV)', feel: 'rock', bpm: 110, swing: 0, bars: [k('I', 'maj'), k('V', 'maj'), k('bVII', 'maj', 'mixolydian'), k('IV', 'maj', 'mixolydian')] },
+    { id: 'rockMoody', group: 'Rock', name: 'Moody rock (i–♭III–♭VII–IV)', minor: true, feel: 'rock', bpm: 92, swing: 0, bars: [k('I', 'min', 'dorian'), k('bIII', 'maj', 'dorian'), k('bVII', 'maj', 'dorian'), k('IV', 'maj', 'dorian')] },
+    { id: 'amen', group: 'Gospel', name: 'Amen (I–IV–I–V7)', feel: 'gospel', bpm: 70, swing: 60, bars: [k('I', 'maj'), k('IV', 'maj'), k('I', 'maj'), V] },
+    { id: 'circleHome', group: 'Gospel', name: 'Circle home (vi–ii–V–I)', feel: 'gospel', bpm: 72, swing: 60, bars: [vi, ii, V, k('I', 'maj')] },
+    { id: 'walkUp', group: 'Gospel', name: 'Walk-up (ii–V–iii–vi)', feel: 'gospel', bpm: 72, swing: 60, bars: [ii, V, iii, vi] },
+    { id: 'preacher', group: 'Gospel', name: 'Preacher’s turn (viiø–III7–vi–I7)', feel: 'gospel', bpm: 68, swing: 60, bars: [c('VII', 'm7b5', 'locrian'), III7, vi, c('I', '7', 'mixolydian')] },
+    { id: 'praise', group: 'Gospel', name: 'Praise build (IV–♯IVdim–I–VI7)', feel: 'gospel', bpm: 76, swing: 60, bars: [c('IV', 'maj', 'lydian'), c('#IV', 'dim7', 'harmonic', 'half'), k('I', 'maj'), VI7] },
+    { id: 'funkTwo', group: 'Funk', name: 'Two-chord funk (I7–IV7)', feel: 'funk', bpm: 98, swing: 20, bars: [I7, IV7] },
+    { id: 'funkStrut', group: 'Funk', name: 'Minor strut (i7–♭VII7)', minor: true, feel: 'funk', bpm: 94, swing: 20, bars: [c('I', 'm7', 'minor'), c('bVII', '7', 'mixolydian')] },
+    { id: 'smooth', group: 'Funk', name: 'Smooth groove (ii7–V7)', feel: 'funk', bpm: 86, swing: 20, bars: [ii, V] },
+    { id: 'neoSoul', group: 'Funk', name: 'Neo-soul (IV–III7–vi–I7)', feel: 'funk', bpm: 76, swing: 20, bars: [IVmaj7, III7, vi, c('I', '7', 'mixolydian')] },
+    { id: 'darkSoul', group: 'Funk', name: 'Dark soul (i–♭VI–♭VII–i)', minor: true, feel: 'funk', bpm: 82, swing: 20, bars: [c('I', 'm7', 'minor'), c('bVI', 'maj7', 'lydian'), k('bVII', 'maj', 'minor'), c('I', 'm7', 'minor')] },
+    { id: 'salsa', group: 'Latin', name: 'Salsa (I–V7–V7–I)', feel: 'latin', bpm: 104, swing: 0, bars: [k('I', 'maj'), V, V, k('I', 'maj')] },
+    { id: 'samba', group: 'Latin', name: 'Samba (I–VI7–ii–V7)', feel: 'latin', bpm: 116, swing: 0, bars: [Imaj7, VI7, ii, V] },
+    { id: 'tango', group: 'Latin', name: 'Tango (i–V7–V7–i)', minor: true, feel: 'latin', bpm: 100, swing: 0, bars: [k('I', 'min', 'minor'), V7m, V7m, k('I', 'min', 'minor')] },
+    { id: 'latinPop', group: 'Latin', name: 'Latin pop (i–iv–♭VII–♭III)', minor: true, feel: 'latin', bpm: 96, swing: 0, bars: [k('I', 'min', 'minor'), k('IV', 'min', 'minor'), k('bVII', 'maj', 'minor'), k('bIII', 'maj', 'minor')] },
+    { id: 'bossaMinor', group: 'Bossa nova', name: 'Minor bossa', minor: true, feel: 'latin', bpm: 108, swing: 0, bars: [...x(2, c('I', 'm7', 'minor')), ...x(2, c('IV', 'm7', 'dorian')), c('II', 'm7b5', 'locrian'), V7m, ...x(2, c('I', 'm7', 'minor'))] },
+    { id: 'bossaDown', group: 'Bossa nova', name: 'Stepping down (iii–♭IIIdim–ii–V)', feel: 'latin', bpm: 104, swing: 0, bars: [iii, c('bIII', 'dim7', 'harmonic', 'half'), ii, V] },
+    { id: 'bossaUp', group: 'Bossa nova', name: 'Stepping up (I–♯Idim–ii–V)', feel: 'latin', bpm: 108, swing: 0, bars: [Imaj7, c('#I', 'dim7', 'harmonic', 'half'), ii, V] },
+    { id: 'bossaSunset', group: 'Bossa nova', name: 'Sunset (I–I–iv–♭VII7)', feel: 'latin', bpm: 100, swing: 0, bars: [Imaj7, Imaj7, c('IV', 'm7', 'dorian'), c('bVII', '7', 'lydianDom')] },
+    { id: 'bossaSlide', group: 'Bossa nova', name: 'Half-step slide (I–I–ii–♭II7)', feel: 'latin', bpm: 108, swing: 0, bars: [Imaj7, Imaj7, ii, bII7] },
+    { id: 'bossaSway', group: 'Bossa nova', name: 'Minor sway (i–IV7–♭VI–V7)', minor: true, feel: 'latin', bpm: 104, swing: 0, bars: [c('I', 'm7', 'dorian'), c('IV', '7', 'mixolydian'), c('bVI', 'maj7', 'lydian'), V7m] },
+    { id: 'bossaLong', group: 'Bossa nova', name: 'Long way home (ii–V–iii–VI–ii–V–I)', feel: 'latin', bpm: 112, swing: 0, bars: [ii, V, iii, VI7, ii, V, Imaj7, Imaj7] }
   ];
 
   const MAJOR_KEYS = ['C', 'Db', 'D', 'Eb', 'E', 'F', 'F#', 'G', 'Ab', 'A', 'Bb', 'B'].map(note);
@@ -96,10 +135,10 @@
   function buildChord(spec, key, minor) {
     let rootNote = simpleRoot(add(key, DEGREES[spec.deg]));
     // A minor chord a half step up reads more easily in sharps: C♯m7, not D♭m7.
-    if (spec.deg === 'bII' && ['D♭', 'G♭', 'A♭'].includes(name(rootNote))) rootNote = { l: (rootNote.l + 6) % 7, a: 1 };
+    if (spec.deg === 'bII' && spec.q === 'm7' && ['D♭', 'G♭', 'A♭'].includes(name(rootNote))) rootNote = { l: (rootNote.l + 6) % 7, a: 1 };
     const type = CHORDS[spec.q];
     const tones = type.iv.map(iv => add(rootNote, iv)), pcs = tones.map(pc);
-    const from = spec.from === 'key' ? key : spec.from === 'fourth' ? simpleRoot(add(rootNote, [3, 5])) : rootNote;
+    const from = spec.from === 'key' ? key : spec.from === 'fourth' ? simpleRoot(add(rootNote, [3, 5])) : spec.from === 'half' ? simpleRoot(add(rootNote, [1, 1])) : rootNote;
     const sc = SCALES[spec.sc], notes = sc.iv.map(iv => add(from, iv)), scalePcs = notes.map(pc);
     const blue = spec.blue ? BLUE.map(iv => add(key, iv)).filter(n => !scalePcs.includes(pc(n))) : [];
     const home = SCALES[minor ? 'minor' : 'major'], homePcs = home.iv.map(iv => pc(add(key, iv)));

@@ -31,6 +31,7 @@ function keyMenu() { $('key').replaceChildren(...Array.from({ length: 12 }, (_, 
 let shownPart = null;
 function drawChart() {
   const p = shownPart = part(); if (!song.sections) { $('style').textContent = song.prog.group; $('songName').textContent = `${song.prog.name}, key of ${song.keyName}`; } else $('style').textContent = p.name;
+  $('chart').classList.toggle('long', p.to - p.from > 12);
   $('chart').replaceChildren(...song.bars.slice(p.from, p.to).map((c, n) => { const i = p.from + n; const b = el('button', '', c.symbol); b.append(el('b'), el('small')); b.onclick = () => { if (rec || listening) return; if (playing) { band.jump(i); return; } at = i; marks = []; render(); tryChord(); }; return b; }));
 }
 function markChart(beat = -1) {
@@ -307,7 +308,7 @@ for (const t of ['touchend', 'click']) addEventListener(t, () => {
 }, true);
 
 // Offline
-const VERSION = 8, standalone = navigator.standalone || matchMedia('(display-mode: standalone)').matches;
+const VERSION = 9, standalone = navigator.standalone || matchMedia('(display-mode: standalone)').matches;
 const line = text => { $('status').textContent = `${text}${text ? ' ' : ''}Version ${VERSION}.`; };
 async function offline() {
   $('version').textContent = `Version ${VERSION}`; line('');

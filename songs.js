@@ -17,6 +17,8 @@
     ...PLAIN, Imaj7: c('I', 'maj7', 'major'), ii7: c('II', 'm7', 'dorian'), iii7: c('III', 'm7', 'phrygian'), IVmaj7: c('IV', 'maj7', 'lydian'),
     V7: c('V', '7', 'mixolydian'), vi7: c('VI', 'm7', 'minor'), II7: c('II', '7', 'lydianDom')
   };
+  // Bossa nova slides between chords with diminished and half-step chords.
+  Object.assign(JAZZ, { iv7: c('IV', 'm7', 'dorian'), bVII7: c('bVII', '7', 'lydianDom'), bII7: c('bII', '7', 'lydianDom'), '#Idim7': c('#I', 'dim7', 'harmonic', 'half'), bIIIdim7: c('bIII', 'dim7', 'harmonic', 'half') });
   const BLUES = { ...JAZZ, I7: c('I', '7', 'mixolydian', 'chord', true), IV7: c('IV', '7', 'mixolydian', 'chord', true), V7: c('V', '7', 'mixolydian', 'chord', true), II7: PLAIN.II7 };
   const MINOR = {
     i: k('I', 'min', 'minor'), iv: k('IV', 'min', 'minor'), bIII: k('bIII', 'maj', 'minor'), bVI: k('bVI', 'maj', 'minor'), bVII: k('bVII', 'maj', 'minor'), V: k('V', 'maj', 'harmonic'),
@@ -65,6 +67,11 @@
       feel: 'latin', bpm: 100, swing: 0, set: ['jazz', 'minor'],
       major: { verse: ['Imaj7 Imaj7 II7 II7 ii7 V7 Imaj7 Imaj7', 'Imaj7 VI7 ii7 V7', 'I IV V IV'], pre: ['ii7 ii7 V7 V7', 'iii7 VI7 ii7 V7'], chorus: ['I IV V IV', 'IVmaj7 V7 iii7 vi7 ii7 V7 Imaj7 Imaj7', 'ii7 V7 Imaj7 vi7'], bridge: ['IVmaj7 iv iii7 VI7 ii7 ii7 V7 V7', 'vi7 vi7 II7 II7 ii7 ii7 V7 V7'], end: ['ii7 V7 Imaj7 Imaj7', 'IVmaj7 iv Imaj7 Imaj7'] },
       minor: { verse: ['i7 iv7 V7 i7', 'i bVII bVI V', 'i7 i7 iiø V7'], pre: ['iv7 iv7 V7 V7', 'bVImaj7 bVImaj7 iiø V7'], chorus: ['iv7 bVII7 bIIImaj7 bVImaj7 iiø V7 i7 i7', 'bVImaj7 V7 i7 i7', 'iv i V i'], bridge: ['bIIImaj7 bIIImaj7 iv7 iv7 bVI7 bVI7 V7 V7', 'bVImaj7 bVII7 bIIImaj7 bVImaj7 iiø iiø V7 V7'], end: ['iiø V7 i7 i7', 'bVI V i i'] }
+    },
+    'Bossa nova': {
+      feel: 'latin', bpm: 106, swing: 0, set: ['jazz', 'minor'],
+      major: { verse: ['Imaj7 Imaj7 II7 II7 ii7 V7 Imaj7 Imaj7', 'Imaj7 #Idim7 ii7 V7', 'Imaj7 Imaj7 iv7 bVII7'], pre: ['iii7 bIIIdim7 ii7 V7', 'ii7 ii7 V7 V7'], chorus: ['ii7 V7 iii7 VI7 ii7 V7 Imaj7 Imaj7', 'iii7 bIIIdim7 ii7 V7 Imaj7 #Idim7 ii7 V7', 'IVmaj7 bVII7 Imaj7 VI7'], bridge: ['IVmaj7 iv7 iii7 VI7 ii7 ii7 V7 V7', 'vi7 vi7 II7 II7 ii7 ii7 V7 V7'], end: ['ii7 bII7 Imaj7 Imaj7', 'iv7 bVII7 Imaj7 Imaj7'] },
+      minor: { verse: ['i7 i7 iv7 iv7 iiø V7 i7 i7', 'i7d IV7 bVImaj7 V7'], pre: ['iv7 iv7 V7 V7', 'bVImaj7 bVImaj7 iiø V7'], chorus: ['iv7 bVII7 bIIImaj7 bVImaj7 iiø V7 i7 i7', 'bVImaj7 V7 i7 i7'], bridge: ['bIIImaj7 bIIImaj7 iv7 iv7 bVI7 bVI7 V7 V7', 'bVImaj7 bVII7 bIIImaj7 bVImaj7 iiø iiø V7 V7'], end: ['iiø V7 i7 i7', 'bVI7 V7 i7 i7'] }
     }
   };
   const MOODS = { Bright: { speed: 1.04 }, Gentle: { speed: 0.82 }, Moody: { speed: 0.94, minor: true } };
