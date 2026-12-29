@@ -83,7 +83,7 @@
       const ctx = new AC({ latencyHint: 'interactive' });
       try {
         await Promise.race([ctx.resume(), new Promise((_, no) => setTimeout(no, 1500))]);
-        while (ctx.currentTime === 0) await new Promise(r => setTimeout(r, 5));
+        for (let i = 0; ctx.currentTime === 0; i++) { if (i > 200) throw new Error('No sound'); await new Promise(r => setTimeout(r, 5)); }
         const old = this.ctx, oldBus = this.bus, shift = ctx.currentTime - old.currentTime; this.attach(ctx);
         if (this.playing) { this.makeBus(); this.next += shift; }
         this.onShift(shift); this.stale = false; this.renewedAt = performance.now();

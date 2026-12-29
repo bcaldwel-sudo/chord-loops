@@ -36,7 +36,7 @@ function drawChart() {
 }
 function markChart(beat = -1) {
   if (part() !== shownPart) drawChart(); const base = part().from;
-  [...$('chart').children].forEach((b, n) => { const i = base + n; b.className = (i === at ? 'on ' : '') + (marks[i] || ''); b.style.setProperty('--w', beat < 0 ? '0%' : (beat + 1) * 25 + '%'); b.lastChild.textContent = marks[i] === 'hit' ? '✓' : marks[i] === 'miss' ? '–' : ''; b.setAttribute('aria-label', `Bar ${n + 1}, ${song.bars[i].symbol}`); });
+  [...$('chart').children].forEach((b, n) => { const i = base + n; const look = [i === at, i === at && beat, marks[i], i].join(); if (b.look === look) return; b.look = look; b.className = (i === at ? 'on ' : '') + (marks[i] || ''); b.style.setProperty('--w', beat < 0 ? '0%' : (beat + 1) * 25 + '%'); b.lastChild.textContent = marks[i] === 'hit' ? '✓' : marks[i] === 'miss' ? '–' : ''; b.setAttribute('aria-label', `Bar ${n + 1}, ${song.bars[i].symbol}`); });
   if (song.sections) markMap(beat);
 }
 
@@ -141,9 +141,14 @@ function tryChord() {
 }
 const touches = new Map(), keyAt = e => { const k = document.elementFromPoint(e.clientX, e.clientY)?.closest?.('#keys > div'); return k ? +k.dataset.m : null; };
 const pressed = m => [...touches.values()].includes(m);
-$('keys').addEventListener('pointerdown', e => { e.preventDefault(); if (e.target.hasPointerCapture?.(e.pointerId)) e.target.releasePointerCapture(e.pointerId); const m = keyAt(e); if (m !== null) { touches.set(e.pointerId, m); noteOn(m); } });
+$('keys').addEventListener('pointerdown', e => { e.preventDefault(); if (e.target.hasPointerCapture?.(e.pointerId)) e.target.releasePointerCapture(e.pointerId); const m = keyAt(e);
+  if (e.isPrimary && touches.size) { touches.forEach(noteOff); touches.clear(); } // the first finger down: anything still held is a lift the iPad never reported
+  if (m !== null) { if (held.has(m)) noteOff(m); touches.set(e.pointerId, m); noteOn(m); } });
 addEventListener('pointermove', e => { if (!touches.has(e.pointerId)) return; const m = keyAt(e), old = touches.get(e.pointerId); if (m === null || m === old) return; touches.set(e.pointerId, m); if (!pressed(old)) noteOff(old); noteOn(m); });
 for (const t of ['pointerup', 'pointercancel']) addEventListener(t, e => { const m = touches.get(e.pointerId); if (m === undefined) return; touches.delete(e.pointerId); if (!pressed(m)) noteOff(m); });
+// Once no finger is on the screen, no key should still be down.
+let fingers = 0;
+for (const t of ['touchstart', 'touchend', 'touchcancel']) addEventListener(t, e => { fingers = e.touches?.length || 0; if (!fingers && touches.size) setTimeout(() => { if (!fingers) { touches.forEach(noteOff); touches.clear(); } }, 50); }, true);
 for (const t of ['touchstart', 'touchmove']) $('keys').addEventListener(t, e => e.preventDefault(), { passive: false });
 addEventListener('contextmenu', e => e.preventDefault());
 const QWERTY = 'awsedftgyhujkolp;', inField = e => /SELECT|INPUT/.test(e.target.tagName);
@@ -308,8 +313,31 @@ for (const t of ['touchend', 'click']) addEventListener(t, () => {
   if (!band.ctx) return; if (band.stale && !held.size && !listening) band.renew(); else if (band.ctx.state !== 'running') band.wake().catch(() => {});
 }, true);
 
+// Buttons answer to the finger lifting, not to the browser's own "click". An iPad sends no click while another finger is
+// down, for example holding a piano key, and can stop sending them altogether after two hands have been on the screen.
+let tapped = null;
+addEventListener('touchstart', e => {
+  for (const t of e.changedTouches || []) {
+    const box = t.target.closest?.('button, select'); if (!box) continue;
+    const { identifier: id, clientX: x, clientY: y, target } = t, near = p => Math.hypot(p.clientX - x, p.clientY - y) < 14;
+    const done = ev => {
+      const p = [...ev.changedTouches].find(q => q.identifier === id); if (!p) return;
+      target.removeEventListener('touchend', done); target.removeEventListener('touchcancel', done);
+      if (ev.type === 'touchcancel' || !near(p)) return;
+      const now = document.elementFromPoint(p.clientX, p.clientY)?.closest('button, select'); if (!now || now.disabled) return;
+      if (now.tagName === 'SELECT') { const at = performance.now(); setTimeout(() => { if (now.clickedAt > at) return; try { now.showPicker(); } catch (err) { now.focus(); } }, 350); return; }
+      tapped = { x: p.clientX, y: p.clientY, at: performance.now() }; now.click();
+    };
+    target.addEventListener('touchend', done); target.addEventListener('touchcancel', done); // on the target itself: it may be redrawn before the finger lifts
+  }
+}, { capture: true, passive: true });
+addEventListener('click', e => {
+  if (!e.isTrusted) return; const s = e.target.closest?.('select'); if (s) s.clickedAt = performance.now();
+  if (tapped && performance.now() - tapped.at < 700 && Math.hypot(e.clientX - tapped.x, e.clientY - tapped.y) < 25) { tapped = null; e.stopImmediatePropagation(); e.preventDefault(); } // the same tap, arriving again
+}, true);
+
 // Offline
-const VERSION = 11, standalone = navigator.standalone || matchMedia('(display-mode: standalone)').matches;
+const VERSION = 12, standalone = navigator.standalone || matchMedia('(display-mode: standalone)').matches;
 const line = text => { $('status').textContent = `${text}${text ? ' ' : ''}Version ${VERSION}.`; };
 async function offline() {
   $('version').textContent = `Version ${VERSION}`; line('');
