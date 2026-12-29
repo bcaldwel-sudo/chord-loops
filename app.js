@@ -20,7 +20,7 @@ const band = new Band(() => ({ ...state, parts: parts(), song, nextBar }), b => 
 const chord = () => song.bars[at], next = () => song.bars[Math.max(0, nextBar(at))];
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text) e.textContent = text; return e; };
 const say = (...bits) => $('feedback').replaceChildren(...bits.map(b => typeof b === 'string' ? b : el('span', b[1], b[0])));
-const list = ns => ns.map(Theory.name).join(' and ');
+const list = ns => ns.map(Theory.name).join(', ').replace(/, ([^,]*)$/, ' and $1');
 
 // Menus
 const groups = [...new Set(Theory.PROGRESSIONS.map(p => p.group))];
@@ -309,7 +309,7 @@ for (const t of ['touchend', 'click']) addEventListener(t, () => {
 }, true);
 
 // Offline
-const VERSION = 10, standalone = navigator.standalone || matchMedia('(display-mode: standalone)').matches;
+const VERSION = 11, standalone = navigator.standalone || matchMedia('(display-mode: standalone)').matches;
 const line = text => { $('status').textContent = `${text}${text ? ' ' : ''}Version ${VERSION}.`; };
 async function offline() {
   $('version').textContent = `Version ${VERSION}`; line('');

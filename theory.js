@@ -18,14 +18,15 @@
   const simpleRoot = n => ['C♭', 'F♭', 'E♯', 'B♯'].includes(name(n)) ? PLAIN[pc(n)] : n;
 
   const DEGREES = { I: [0, 0], '#I': [0, 1], bII: [1, 1], II: [1, 2], bIII: [2, 3], III: [2, 4], IV: [3, 5], '#IV': [3, 6], V: [4, 7], bVI: [5, 8], VI: [5, 9], bVII: [6, 10], VII: [6, 11] };
+  // Targets, shown in gold, are the first three notes of a chord: they sound settled together. A 7th is shown as a scale note.
   const CHORDS = {
-    maj: { sym: '', iv: [[0, 0], [2, 4], [4, 7]], target: [0, 1] },
-    min: { sym: 'm', iv: [[0, 0], [2, 3], [4, 7]], target: [0, 1] },
-    7: { sym: '7', iv: [[0, 0], [2, 4], [4, 7], [6, 10]], target: [1, 3] },
-    maj7: { sym: 'maj7', iv: [[0, 0], [2, 4], [4, 7], [6, 11]], target: [1, 3] },
-    m7: { sym: 'm7', iv: [[0, 0], [2, 3], [4, 7], [6, 10]], target: [1, 3] },
-    m7b5: { sym: 'm7♭5', iv: [[0, 0], [2, 3], [4, 6], [6, 10]], target: [1, 3] },
-    dim7: { sym: 'dim7', iv: [[0, 0], [2, 3], [4, 6], [6, 9]], target: [1, 3] }
+    maj: { sym: '', iv: [[0, 0], [2, 4], [4, 7]] },
+    min: { sym: 'm', iv: [[0, 0], [2, 3], [4, 7]] },
+    7: { sym: '7', iv: [[0, 0], [2, 4], [4, 7], [6, 10]] },
+    maj7: { sym: 'maj7', iv: [[0, 0], [2, 4], [4, 7], [6, 11]] },
+    m7: { sym: 'm7', iv: [[0, 0], [2, 3], [4, 7], [6, 10]] },
+    m7b5: { sym: 'm7♭5', iv: [[0, 0], [2, 3], [4, 6], [6, 10]] },
+    dim7: { sym: 'dim7', iv: [[0, 0], [2, 3], [4, 6], [6, 9]] }
   };
   const scale = (label, semis) => ({ label, iv: semis.map((s, i) => [i, s]) });
   const SCALES = {
@@ -144,7 +145,7 @@
     const home = SCALES[minor ? 'minor' : 'major'], homePcs = home.iv.map(iv => pc(add(key, iv)));
     const label = `${name(from)} ${sc.label}`, homeLabel = `${name(key)} ${home.label}`;
     return {
-      root: rootNote, symbol: name(rootNote) + type.sym, tones, pcs, targets: type.target.map(i => tones[i]),
+      root: rootNote, symbol: name(rootNote) + type.sym, tones, pcs, targets: tones.slice(0, 3),
       scaleName: label, scale: notes, scalePcs, blue, bluePcs: blue.map(pc),
       sameAs: label !== homeLabel && same(scalePcs, homePcs) ? homeLabel : ''
     };
