@@ -269,6 +269,7 @@ function sync() {
 function setSong(reset) {
   song = compose();
   if (reset) { state.bpm = song.prog.bpm; state.swing = song.prog.swing; at = 0; marks = []; keyMenu(); if (playing) { queue = []; tally = fresh(); started = false; coming = 0; band.start(0); } }
+  if (playing && !reset) band.hush(now()); // a new key: stop the old chord at once
   drawMap(); drawChart(); render(playing ? beatNow : -1); sync();
 }
 $('prog').onchange = e => { state.prog = e.target.value; setSong(true); };
@@ -308,7 +309,7 @@ for (const t of ['touchend', 'click']) addEventListener(t, () => {
 }, true);
 
 // Offline
-const VERSION = 9, standalone = navigator.standalone || matchMedia('(display-mode: standalone)').matches;
+const VERSION = 10, standalone = navigator.standalone || matchMedia('(display-mode: standalone)').matches;
 const line = text => { $('status').textContent = `${text}${text ? ' ' : ''}Version ${VERSION}.`; };
 async function offline() {
   $('version').textContent = `Version ${VERSION}`; line('');

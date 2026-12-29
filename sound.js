@@ -2,16 +2,17 @@
 (function (root) {
   const mod = (n, m) => ((n % m) + m) % m;
   const steps = s => [...s].map((ch, i) => [i, ch === 'X' ? 1 : ch === 'x' ? 0.7 : ch === 'o' ? 0.35 : 0]).filter(e => e[1]);
-  // One bar = 16 steps. Bass entries: [step, note, length in steps]. Notes: R root, 3, 5, 6, 7, 8 octave, A approach to the next root, N next root.
+  // One bar = 16 steps. Bass entries: [step, note, length in steps]. Notes: R root, 3, 5, 6, 7, 8 octave, A the note of this chord closest to the next root.
+  // The bass and piano only ever play notes of the chord on screen, so the keys marked for the player always fit.
   const FEELS = {
-    shuffle: { kick: 'X.......X.....o.', snare: '....X.......X...', ride: 'x.o.x.o.x.o.x.o.', bass: [[0, 'R', 4], [4, '3', 4], [8, '5', 4], [12, '6', 4]], comp: [[0, 3], [6, 2]] },
+    shuffle: { kick: 'X.......X.....o.', snare: '....X.......X...', ride: 'x.o.x.o.x.o.x.o.', bass: [[0, 'R', 4], [4, '3', 4], [8, '5', 4], [12, '7', 4]], comp: [[0, 3], [6, 2]] },
     swing: { kick: 'o...o...o...o...', hat: '....x.......x...', ride: 'x...X.o.x...X.o.', bass: [[0, 'R', 4], [4, '3', 4], [8, '5', 4], [12, 'A', 4]], comp: [[0, 3], [6, 2]] },
     pop: { kick: 'X.......X.x.....', snare: '....X.......X...', hat: 'x.o.x.o.x.o.x.o.', bass: [[0, 'R', 6], [6, 'R', 2], [8, 'R', 6], [14, '5', 2]], comp: [[0, 7], [8, 7]] },
     ballad: { kick: 'X.......X.....o.', snare: '....x.......x...', hat: 'x.o.x.o.x.o.x.o.', bass: [[0, 'R', 7], [8, '5', 4], [12, 'A', 4]], comp: [[0, 3], [4, 3], [8, 3], [12, 3]] },
     rock: { kick: 'X.....x.X.......', snare: '....X.......X...', hat: 'x.x.x.x.x.x.x.x.', bass: [0, 2, 4, 6, 8, 10, 12, 14].map(s => [s, 'R', 2]), comp: [[0, 5], [6, 2], [8, 7]] },
     gospel: { kick: 'X.........x.....', snare: '....x.......x...', hat: 'x.o.x.o.x.o.x.o.', bass: [[0, 'R', 8], [10, '5', 3], [14, 'A', 2]], comp: [[0, 4], [4, 4], [8, 4], [12, 4]] },
     funk: { level: 16, kick: 'X..x......X.....', snare: '....X..o.o..X...', hat: 'xoxoxoxoxoxoxoxo', bass: [[0, 'R', 2], [3, 'R', 1], [6, '7', 2], [10, '8', 2], [14, '5', 2]], comp: [[2, 1], [6, 1], [11, 1]] },
-    latin: { kick: 'X.....x.....x...', clave: ['x.....x.....x...', '....x...x.......'], hat: 'x.o.x.o.x.o.x.o.', bass: [[0, 'R', 5], [6, '5', 5], [12, 'N', 4]], comp: [[0, 2], [4, 1], [6, 2], [10, 2], [14, 1]] }
+    latin: { kick: 'X.....x.....x...', clave: ['x.....x.....x...', '....x...x.......'], hat: 'x.o.x.o.x.o.x.o.', bass: [[0, 'R', 5], [6, '5', 5], [12, 'A', 4]], comp: [[0, 2], [4, 1], [6, 2], [10, 2], [14, 1]] }
   };
 
   const render = o => new Promise((ok, no) => { o.oncomplete = e => ok(e.renderedBuffer); const p = o.startRendering(); p?.catch?.(no); });
@@ -139,7 +140,11 @@
       return () => { up = true; stop?.(ctx.currentTime); };
     }
     hit(kind, t, vel, dest = this.bus.drums) { const b = this.drumSounds[kind]; if (b) this.play(b, t, vel, dest, kind === 'click' && vel > 0.9 ? 1.25 : 0.985 + Math.random() * 0.03); }
-    bassNote(midi, t, dur, vol = 1) { const m = this.nearest(this.bassSounds, midi); if (m !== null) this.play(this.bassSounds.get(m), t, vol, this.bus.bass, 2 ** ((midi - m) / 12))(t + dur * 0.9, 0.03); }
+    bassNote(midi, t, dur, vol = 1) { const m = this.nearest(this.bassSounds, midi); if (m !== null) { const stop = this.play(this.bassSounds.get(m), t, vol, this.bus.bass, 2 ** ((midi - m) / 12)); stop(t + dur * 0.9, 0.03); this.held(at => stop(at, 0.02), t + dur * 0.9); } }
+
+    // Backing notes stop when their chord does, even if the player jumps to another bar or changes key.
+    held(stop, end) { (this.ringing = this.ringing || []).push({ stop, end }); }
+    hush(t) { for (const n of this.ringing || []) if (n.end > t + 0.02) n.stop(t); this.ringing = []; }
 
     mix(ramp = 0.03) {
       if (!this.bus) return;
@@ -156,7 +161,7 @@
     }
     start(bar = 0, countIn = true) {
       this.stop(); const ctx = this.ctx; this.makeBus();
-      this.playing = true; this.bar = bar; this.beat = this.count = this.first = countIn ? -4 : 0; this.next = ctx.currentTime + 0.12; this.voice = null;
+      this.playing = true; this.bar = bar; this.beat = this.count = this.first = countIn ? -4 : 0; this.next = ctx.currentTime + 0.12; this.voice = this.voiced = this.sounding = null; this.ringing = [];
       this.timer = setInterval(() => this.tick(), 25); this.tick();
     }
     stop() {
@@ -186,6 +191,7 @@
       const at = step => { const v = (step - from) / 4; return t + len * (feel.level === 16 ? (Math.floor(v * 2) + bend(v * 2 % 1)) / 2 : bend(v)); };
       const here = step => step >= from && step < from + 4;
       // In a song, each bar says how the band should play it. A loop has no such notes and plays the same way throughout.
+      if (this.sounding !== chord) { this.hush(t); this.sounding = chord; }
       const how = chord.band, loud = how ? how.hit : 1, fill = how?.fill && this.beat > 1;
       for (const kind of ['kick', 'snare', 'hat', 'ride', 'clave']) {
         if (how && (!how.drums.includes(kind) || (fill && kind !== 'kick'))) continue;
@@ -195,12 +201,16 @@
       if (fill) for (const [kind, pat] of Object.entries(FILLS[this.bar % FILLS.length])) for (const [step, v] of steps(pat)) if (here(step)) this.hit(kind, at(step), v * Math.max(0.6, loud) * 0.9);
       if (how?.crash && this.beat === 0) { this.hit('crash', t, 0.6 * loud); if (how.hold) this.hit('kick', t, 0.9); }
       const low = p => 33 + mod(p - 33, 12), R = low(chord.pcs[0]), iv = i => mod(chord.pcs[i] - chord.pcs[0], 12), N = low(after.pcs[0]);
-      const third = iv(1), pitch = { R, 3: R + third, 5: R + iv(2), 6: R + (third === 3 ? 10 : 9), 7: R + (chord.pcs[3] === undefined ? 12 : iv(3)), 8: R + 12, A: N + (N === R ? 7 : N > R ? -1 : 1), N };
+      const near = []; if (N !== R) for (let m = 31; m < 50; m++) if (m !== N && chord.pcs.includes(m % 12)) near.push(m);
+      const pitch = { R, 3: R + iv(1), 5: R + iv(2), 7: R + (chord.pcs[3] === undefined ? 12 : iv(3)), 8: R + 12, A: near.length ? near.reduce((a, m) => Math.abs(m - N) < Math.abs(a - N) ? m : a) : R + iv(2) };
       for (const [step, n, l] of how?.hold ? [[0, 'R', 16]] : feel.bass) if (here(step) && (!how || how.bass)) this.bassNote(pitch[n], at(step), len * l / 4, how ? how.bass : 1);
-      if (this.beat === 0 || !this.voice) this.voice = Theory.voicing(chord, this.voice);
+      if (this.beat === 0 || this.voiced !== chord) this.voice = Theory.voicing(chord, this.voice); this.voiced = chord; // also when the key changes mid-bar
       const comp = !how || how.comp === 'usual' || how.comp === 'full' ? feel.comp : how.comp === 'long' ? [[0, 15]] : [feel.comp[0]];
       const voice = how?.comp === 'full' ? [...this.voice, this.voice[0] + 12] : this.voice;
-      for (const [step, l] of comp) if (here(step)) voice.forEach((m, i) => this.piano(m, at(step) + i * 0.004, how ? how.touch : 0.5, len * l / 4, this.bus.comp));
+      for (const [step, l] of comp) if (here(step)) voice.forEach((m, i) => {
+        const from = at(step) + i * 0.004, end = Math.max(from + 0.05, Math.min(from + len * l / 4, t + len * (4 - this.beat) - 0.1)); // let go just before the next chord
+        const stop = this.piano(m, from, how ? how.touch : 0.5, end - from, this.bus.comp); this.held(at => stop(at, 0.03), end);
+      });
     }
   }
   root.Band = Band;
